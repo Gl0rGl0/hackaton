@@ -138,8 +138,24 @@ MANCHE_1 = Politiche(
 )
 
 
+def _finale() -> Politiche:
+    from cer.strategia import finale
+    return Politiche(
+        stabilita_listino=finale.listino_finale,
+        tetti_spesa=finale.tetti_finale,
+        tetto_premi=finale.nessun_tetto,
+        sociale=finale.sociale_finale,
+        budget_offerte=finale.budget_finale,
+        offerte=finale.offerte_finale,
+        campagne=finale.nessuna_campagna,
+        nome="finale",
+    )
+
+
 def politiche_da_config(cfg: config.Config) -> Politiche:
-    """Le politiche scelte dagli interruttori USA_* (tutti spenti = MANCHE_1)."""
+    """Le politiche scelte da STRATEGIA=finale, altrimenti dagli interruttori USA_* (tutti spenti = MANCHE_1)."""
+    if cfg.finale:
+        return _finale()
     return Politiche(
         stabilita_listino=listino_tenuta_e_limiti if cfg.USA_APERTURA else listino_ammorbidito,
         tetti_spesa=tetti_quota_incentivo,

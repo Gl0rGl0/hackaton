@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from cer.cassa.disponibile import disponibile
 from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, limite, numero
-from cer.config import interruttore
+from cer.config import da_contesto, interruttore
 from cer.sicurezza.trappole import SCARTO_TRAPPOLA, richieste_trappola
 from cer.sociale.minimo import sociale_minimo
 
@@ -36,6 +36,17 @@ class _Budget:
     senza_rosso: float
 
     @classmethod
+    def finale(cls, d: dict, obs: dict, ctx: dict) -> _Budget:
+        """Manche finale: i bonus entro il margine dello scenario peggiore (cassa/fido.py), il sociale entro la
+        cassa vera. Senza il conto della strategia nessun bonus oltre la quota d'ingresso."""
+        fin = _d(_d(ctx).get("finale"))
+        soc = numero(d.get("sociale_eur"), 0.0, 1e7)
+        cassa = numero(_d(obs.get("cer")).get("cash_cents"), -1e12, 1e12) / 100
+        con_rosso = numero(fin.get("budget_peggiore"), 0.0, 1e7) + soc
+        senza_rosso = max(cassa, 0.0) + sociale_minimo(obs)
+        return cls(con_rosso, senza_rosso)
+
+    @classmethod
     def del_turno(cls, obs: dict, ctx: dict | None, crisi: bool) -> _Budget:
         con_rosso = disponibile(obs, ctx if crisi else None)
         senza_rosso = disponibile(obs, ctx, rosso=False) if crisi else con_rosso
@@ -54,11 +65,25 @@ class _Budget:
         self.senza_rosso -= eur
 
 
-def _listino_e_permanenza(d: dict, obs: dict, note: list[str]) -> dict:
+def _perm_max_finale(obs: dict, ctx: dict | None) -> float:
+    """Manche finale: limite della permanenza dal turno, altrimenti da match_start, mai oltre PERM_MAX_EUR."""
+    cfg = da_contesto(ctx)
+    v = _d(obs.get("limits")).get("permanenza_max_eur_mese")
+    if v is None:
+        v = _d(_d(ctx).get("limiti")).get("permanenza_max_eur_mese")
+    if v is None:
+        v = _d(_d(_d(ctx).get("match_start")).get("limits")).get("permanenza_max_eur_mese")
+    lim = numero(v, 0.0, 1e4, PERMANENZA_MAX_SE_MANCA) if v is not None else PERMANENZA_MAX_SE_MANCA
+    return min(lim, numero(cfg.PERM_MAX_EUR, 0.0, 1e4, 3.0))
+
+
+def _listino_e_permanenza(d: dict, obs: dict, note: list[str], ctx: dict | None = None) -> dict:
     listino_max = numero(limite(obs, "listino_max_eur_kwh", 0.0))
     # nelle osservazioni della prova questo limite mancava (c'era solo in match_start, 20 €/mese):
     # in sua assenza si ammette solo un valore piccolo, già usato dai bot (0,40)
     perm_max = numero(limite(obs, "permanenza_max_eur_mese", PERMANENZA_MAX_SE_MANCA))
+    if da_contesto(ctx).finale:
+        perm_max = _perm_max_finale(obs, ctx)
     perm = _d(d.get("permanenza"))
     out = {
         "listino": _listino(d.get("listino"), listino_max),
@@ -84,7 +109,15 @@ def _sociale(d: dict, obs: dict, budget: _Budget, note: list[str]) -> float:
 
 def _offerte(d: dict, obs: dict, ctx: dict | None, crisi: bool, budget: _Budget, note: list[str]) -> list[dict]:
     quota_ing, in_crisi, fido_ok = 0.0, False, True
-    if crisi:
+    finale = da_contesto(ctx).finale
+    if finale:
+        cfg = ctx["cfg"]
+        quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
+        in_crisi = bool(_d(ctx.get("finale")).get("freno", True))
+        cassa_ora = numero(_d(obs.get("cer")).get("cash_cents"), -math.inf) / 100
+        fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
+        crisi = True   # stesse regole: freno = solo bonus entro la quota d'ingresso, che si pagano da soli
+    elif crisi:
         cfg = ctx["cfg"]
         quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
         in_crisi = _d(ctx.get("semaforo")).get("livello") in ("arancione", "rosso")
@@ -92,7 +125,7 @@ def _offerte(d: dict, obs: dict, ctx: dict | None, crisi: bool, budget: _Budget,
         fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
 
     ids = {c.get("id") for c in candidati(obs) if isinstance(c.get("id"), str)}
-    richieste = richieste_trappola(obs) if interruttore(ctx, "USA_ANTITRAPPOLA") else {}
+    richieste = richieste_trappola(obs) if (finale or interruttore(ctx, "USA_ANTITRAPPOLA")) else {}
     bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
     max_offerte = int(numero(limite(obs, "max_offerte", 0)))
     offerte = []
@@ -145,9 +178,9 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
     Ordine di spesa: sociale (il minimo legale sempre), offerte, campagne. Le correzioni finiscono in `note`."""
     note = [] if note is None else note
     d = _d(d)
-    out = _listino_e_permanenza(d, obs, note)
+    out = _listino_e_permanenza(d, obs, note, ctx)
     crisi = interruttore(ctx, "USA_CRISI")
-    budget = _Budget.del_turno(obs, ctx, crisi)
+    budget = _Budget.finale(d, obs, ctx) if da_contesto(ctx).finale else _Budget.del_turno(obs, ctx, crisi)
     out["sociale_eur"] = _sociale(d, obs, budget, note)
     out["offerte"] = _offerte(d, obs, ctx, crisi, budget, note)
     out["campagne"] = _campagne(d, obs, budget, note)

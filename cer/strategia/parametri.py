@@ -25,12 +25,17 @@ INTERVALLI = {
 }
 FASI = ("auto", "produttori", "consumatori")
 
+# manche finale: permanenza 1 € ai privati e 0,5 € alle imprese, fino a 3 € (piano, sezione 6)
+PARAMETRI_FINALE = {**PARAMETRI_DEFAULT, "permanenza_eur_mese": 1.0, "permanenza_imprese_eur_mese": 0.5}
+# Gemini può alzare la permanenza fino a 3 €, non scendere sotto i valori di partenza
+INTERVALLI_FINALE = {**INTERVALLI, "permanenza_eur_mese": (1.0, 3.0), "permanenza_imprese_eur_mese": (0.5, 3.0)}
 
-def parametri(p: dict | None = None) -> dict:
+
+def parametri(p: dict | None = None, finale: bool = False) -> dict:
     """Parametri validati: qualunque valore strano torna al default."""
-    out = dict(PARAMETRI_DEFAULT)
+    out = dict(PARAMETRI_FINALE if finale else PARAMETRI_DEFAULT)
     p = _d(p)
-    for k, (lo, hi) in INTERVALLI.items():
+    for k, (lo, hi) in (INTERVALLI_FINALE if finale else INTERVALLI).items():
         if k in p and not isinstance(p[k], bool) and isinstance(p[k], (int, float)) and math.isfinite(p[k]):
             out[k] = numero(p[k], lo, hi)
     if p.get("fase") in FASI:

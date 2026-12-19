@@ -43,6 +43,9 @@ class Config:
     USA_PULIZIA: bool = False    # A2/A3: pulizia nuova e taratura sui totali ufficiali
     USA_ANTITRAPPOLA: bool = False  # offerte che coincidono con la richiesta di una nota-trappola spostate di poco
 
+    # ---- strategia della manche finale (piano-manche-finale.md). "" = interruttori USA_* come prima ----
+    STRATEGIA: str = ""                     # "finale" | "manche1" | "" (interruttori)
+
     # ---- valori (sezione 10 del piano) ----
     PONTE_FIDO_INIZIO_EUR: float = 2500.0
     PONTE_FINO_AL: str = "04-30"           # mese-giorno: dopo questa data il pavimento è zero
@@ -78,9 +81,29 @@ class Config:
     CALO_MAX_ARANCIONE: float = 0.30       # semaforo arancione: taglio massimo per voce a turno
     STAGIONE_AMPIEZZA: float = 0.6         # previsione dei saldi: sole stagionale 1 ± ampiezza (picco al 21 giugno)
 
+    # ---- finale (piano, sezioni 6-8) ----
+    FIDO_PAVIMENTI: str = "03-31:-4000,04-30:-2000,05-31:-1000"   # pavimento della cassa prevista per data, poi 0
+    FIDO_PEGGIORE_EUR: float = 5500.0      # scenario peggiore (accettano tutti, acconto −30%) fino a fine maggio
+    FRENO_CASSA_EUR: float = 5000.0        # freno unico: cassa vera sotto −5.000 €...
+    FRENO_DOPO: str = "05-31"              # ...oppure sotto zero dopo questa data
+    PERM_PRIVATI_EUR: float = 1.0
+    PERM_IMPRESE_EUR: float = 0.5
+    PERM_MAX_EUR: float = 3.0
+    MPRE_MIN_GIORNO: float = 0.30          # dall'apertura: quota condivisa minima del prelievo 8-16 per il listino
+    SOGLIA_VETO: float = 1.2               # nessuna offerta a chi sta in una CER che gli vale più di noi / 1,2
+    BONUS_INDUSTRIA_EUR: float = 300.0
+    BONUS_AZIENDA_EUR: float = 150.0
+    BONUS_FAMIGLIA_EUR: float = 20.0
+    QUOTA_PREMI_MAX: float = 0.85          # premi mai oltre l'85% dell'incentivo atteso
+    RISERVA_SOCIALE_EUR: float = 500.0     # sociale oltre il minimo solo con la cassa sopra questa riserva
+
+    @property
+    def finale(self) -> bool:
+        return self.STRATEGIA.strip().lower() == "finale"
+
     @property
     def tutto_spento(self) -> bool:
-        return not any(getattr(self, f.name) for f in fields(self) if f.name.startswith("USA_"))
+        return not self.finale and not any(getattr(self, f.name) for f in fields(self) if f.name.startswith("USA_"))
 
 
 def carica() -> Config:
@@ -89,9 +112,11 @@ def carica() -> Config:
         if f.name.startswith("USA_"):
             kw[f.name] = _b(f.name, f.default)
         elif isinstance(f.default, str):
-            kw[f.name] = _s(f.name, f.default)
+            kw[f.name] = os.environ.get(f.name, "").strip() if f.name == "STRATEGIA" else _s(f.name, f.default)
         else:
             kw[f.name] = _f(f.name, f.default)
+    if str(kw.get("STRATEGIA", "")).lower() in ("manche1", "manche-1", "manche_1"):
+        kw.update({k: False for k in kw if k.startswith("USA_")})   # la strategia della manche 1, tutta
     return Config(**kw)
 
 

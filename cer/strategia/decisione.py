@@ -26,8 +26,8 @@ CHIAVI_MANCHE_2 = ("fase", "semaforo", "meteo", "segnali", "anomalie", "errori")
 def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     """Decisione del turno. ctx (contesto.prepara) porta config, storia, registro, fase, meteo, previsione e
     semaforo di cassa; con ctx=None, o interruttori spenti, il comportamento è quello del tag manche-1."""
-    par = parametri(par)
     cfg = config.da_contesto(ctx, SPENTO)
+    par = parametri(par, finale=cfg.finale)
     ctx = ctx if isinstance(ctx, dict) else {"cfg": SPENTO}
     pol = politiche_del_turno(ctx, cfg)
     sole = memoria.setdefault("sole", {})
@@ -36,11 +36,20 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     sole[tick] = analisi.somma_solare(obs)
     memoria["ultimo_obs"] = obs
     memoria["ultimo_ctx"] = ctx
+    if cfg.finale:  # marginali mediati sugli ultimi turni e premio minimo sul prelievo 8-16 dall'apertura
+        from cer.strategia import finale
+        a = finale.marginali(a, obs, ctx)
     membri = membri_attesi(a, obs, ctx)
 
     listino, info = costruisci_listino(a, obs, membri, par, ctx)
     perm = par["permanenza_eur_mese"]
     perm_costo = perm * a.giorni / 30.4 * len(a.membri)
+    permanenza = {"non_impresa_eur_mese": perm, "impresa_eur_mese": perm}
+    if cfg.finale:
+        perm_imp = par["permanenza_imprese_eur_mese"]
+        n_imp = sum(1 for m in a.membri if m.get("category") == "impresa")
+        perm_costo = (perm * (len(a.membri) - n_imp) + perm_imp * n_imp) * a.giorni / 30.4
+        permanenza = {"non_impresa_eur_mese": perm, "impresa_eur_mese": perm_imp}
     pol.stabilita_listino(listino, a, obs, membri, par, ctx, info)
     pol.tetti_spesa(listino, a, obs, membri, par, perm_costo, info, ctx)
     pol.tetto_premi(listino, a, obs, membri, par, ctx, info)
@@ -56,10 +65,12 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
                  "parametri": par})
     if not cfg.tutto_spento:
         info["manche2"] = {k: ctx.get(k) for k in CHIAVI_MANCHE_2 if ctx.get(k) is not None}
+    if cfg.finale:
+        info["finale"] = {k: v for k, v in (ctx.get("finale") or {}).items() if k != "saldi"}
     memoria["info"] = info
     return {
         "listino": listino,
-        "permanenza": {"non_impresa_eur_mese": perm, "impresa_eur_mese": perm},
+        "permanenza": permanenza,
         "offerte": offerte,
         "campagne": campagne,
         "sociale_eur": soc,

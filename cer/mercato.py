@@ -69,7 +69,7 @@ def valore_listino(lst: dict, cat: str, imm: list[float], pre: list[float]) -> f
 def membri_attesi(a: analisi.Analisi, obs: dict, ctx: dict | None = None) -> list[dict]:
     fine = data(obs.get("tick_end")) or date.max
     cfg = config.da_contesto(ctx)
-    vincolo = cfg.VINCOLO_GIORNI if cfg.USA_APERTURA else PERMANENZA_MIN_GIORNI
+    vincolo = cfg.VINCOLO_GIORNI if (cfg.USA_APERTURA or cfg.finale) else PERMANENZA_MIN_GIORNI
     out = []
     for m in a.membri:
         p = a.profili.get(m["id"])

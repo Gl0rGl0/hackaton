@@ -43,7 +43,7 @@ def tutto_acceso() -> config.Config:
     return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
 
 
-CONFIG = {"spento": config.Config(), "acceso": tutto_acceso()}
+CONFIG = {"spento": config.Config(), "acceso": tutto_acceso(), "finale": config.Config(STRATEGIA="finale")}
 
 
 def origine(e: BaseException) -> str:
@@ -143,6 +143,9 @@ class Fixtures(unittest.TestCase):
 
     def test_acceso(self):
         self._controlla("acceso")
+
+    def test_finale(self):
+        self._controlla("finale")
 
 
 def osservazione_grande(n: int = N_MEMBRI_PROVA) -> dict:

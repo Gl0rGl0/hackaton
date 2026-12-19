@@ -115,12 +115,17 @@ def _scala(listino, cat, fattore):
         listino[cat][k] = [round(v * fattore, 4) for v in listino[cat][k]]
 
 
-def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | None = None) -> None:
-    """Tetto di spesa per turno e tetto premi imprese (regola del 55%)."""
+def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | None = None,
+                  disp: float | None = None, quota_max: float | None = None, imprese_anno: bool = False) -> None:
+    """Tetto di spesa per turno e tetto premi imprese (regola del 55%).
+    disp: quanto si può spendere oltre l'entrata (default: disponibile della manche 1); quota_max: tetto alla
+    quota dell'incentivo atteso girata ai membri (default: nessuno oltre 0,6 + 0,25 × aggressività)."""
     entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
     agg = par["aggressivita"]
     quota = 0.6 + 0.25 * agg                           # parte dell'incentivo atteso che si può girare ai membri
-    cassa_turno = max(0.0, disponibile(obs)) * (0.15 + 0.15 * agg)
+    if quota_max is not None:
+        quota = min(quota, quota_max)
+    cassa_turno = max(0.0, disponibile(obs) if disp is None else disp) * (0.15 + 0.15 * agg)
     tetto = max(0.0, min(quota * entrata, entrata - perm_costo + cassa_turno))
     costo = costo_listino(listino, membri)
     info["entrata_attesa"] = round(entrata, 2)
@@ -137,6 +142,14 @@ def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | No
     cond = numero(ytd.get("energia_condivisa_kwh")) + sum(a.cond_f)
     tetto_imp = inc * min(1.0, SOGLIA_CONDIVISIONE * imm / cond) if cond > 0 else inc
     spazio = TETTO_IMPRESE_SICUREZZA * tetto_imp - numero(ytd.get("pagato_imprese"))
+    if imprese_anno:
+        # finale: il tetto si verifica a fine anno, non a ogni turno. Incentivo proiettato a fine anno con
+        # l'entrata di questo turno, spazio rimasto diviso sui turni che restano (al più 1,5 volte la media)
+        rimasti = max(1, a.turni_rimasti)
+        inc_anno = numero(ytd.get("incentivo_maturato")) + entrata * rimasti
+        tetto_anno = inc_anno * min(1.0, SOGLIA_CONDIVISIONE * imm / cond) if cond > 0 else inc_anno
+        resto = TETTO_IMPRESE_SICUREZZA * tetto_anno - numero(ytd.get("pagato_imprese"))
+        spazio = max(spazio, 1.5 * resto / rimasti) if resto > 0 else min(spazio, 0.0)
     costo_imp = costo_listino(listino, membri, "impresa")
     if costo_imp > max(spazio, 0.0):
         f = max(spazio, 0.0) / costo_imp
