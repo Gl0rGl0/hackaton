@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
+import os
 import re
+import time
 from collections import Counter
 from typing import Callable
 
@@ -18,6 +21,7 @@ from cer.sociale.minimo import sociale_minimo
 
 from .agente_adk import MODELLO, root_agent
 
+log = logging.getLogger("gemini")
 APP = "cer_arena"
 CODICE = re.compile(r"[a-z0-9_]{1,40}")
 CHIAVI_CON_TESTO = {"id", "fase"}
@@ -122,9 +126,34 @@ async def _chiedi(testo: str, add_usage: Callable | None) -> dict:
     return p
 
 
+def _env_f(nome: str, default: float) -> float:
+    try:
+        return float(os.environ.get(nome, default))
+    except ValueError:
+        return default
+
+
+async def a_cascata(testo: str, timeout_s: float, add_usage: Callable | None = None) -> dict:
+    """Catena di ripiego dell'LLM, tutta dentro timeout_s:
+    1. gara fra le chiavi e i modelli configurati (o ADK con un modello solo) in GEMINI_QUOTA_PRIMO del tempo;
+    2. se non risponde o dà errore e resta almeno GEMINI_RIPIEGO_MIN_S: i modelli più veloci al livello base;
+    3. altrimenti solleva e il chiamante decide in codice (turno.py: parametri dell'ultima risposta o base)."""
+    from . import gara
+    t0 = time.monotonic()
+    lista = gara.candidati()
+    primo = max(0.5, timeout_s * min(1.0, max(0.3, _env_f("GEMINI_QUOTA_PRIMO", 0.75))))
+    try:
+        if lista:  # più chiavi/modelli in parallelo: vince il primo entro GEMINI_FINESTRA_S
+            return await gara.proponi_gara(testo, primo, add_usage, lista)
+        return await asyncio.wait_for(_chiedi(testo, add_usage), primo)
+    except Exception as e:  # noqa: BLE001  (timeout, 429, 503, schema: si prova il modello più veloce)
+        resto = timeout_s - (time.monotonic() - t0) - 0.2
+        if not lista or resto < _env_f("GEMINI_RIPIEGO_MIN_S", 1.5):
+            raise
+        log.warning("LLM: primo tentativo fallito (%r), ripiego sul modello più veloce per %.1fs", e, resto)
+        return await gara.ripiego(testo, resto, add_usage, lista)
+
+
 async def proponi(obs: dict, timeout_s: float, add_usage: Callable | None = None) -> dict:
     testo = json.dumps(riassumi(obs), ensure_ascii=False)
-    from .gara import candidati, proponi_gara
-    if candidati():  # più chiavi/modelli in parallelo: vince il primo entro GEMINI_FINESTRA_S
-        return await proponi_gara(testo, timeout_s, add_usage)
-    return await asyncio.wait_for(_chiedi(testo, add_usage), timeout_s)
+    return await a_cascata(testo, timeout_s, add_usage)

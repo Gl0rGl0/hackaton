@@ -133,3 +133,52 @@ class Gara(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cascata(unittest.TestCase):
+    """Catena di ripiego: gara fallita o scaduta → modello più veloce → errore (decide il codice)."""
+
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, {**ENV, "GEMINI_QUOTA_PRIMO": "0.5", "GEMINI_RIPIEGO_MIN_S": "0.2"})
+        self.env.start()
+        self.tab = mock.patch.object(gara, "LATENZE_P90", TAB)
+        self.tab.start()
+        from cer.gemini import consulta
+        self.consulta = consulta
+
+    def tearDown(self):
+        self.env.stop()
+        self.tab.stop()
+
+    def _corri(self, tempi, falliti, timeout=2.0):
+        with mock.patch.object(gara, "_una", finta(tempi, falliti)), \
+                mock.patch.object(gara, "candidati", lambda: [LITE, FLASH]):
+            return asyncio.run(self.consulta.a_cascata("{}", timeout, None))
+
+    def test_gara_ok(self):
+        p = self._corri({}, ())
+        self.assertNotIn("ripiego", p["_fonte"])
+
+    def test_errori_poi_ripiego(self):
+        # nella gara falliscono tutte le chiamate; il ripiego al livello base risponde
+        calls = {"n": 0}
+        base = finta({}, ())
+
+        async def una(c, testo, add_usage, livello=None):
+            calls["n"] += 1
+            if calls["n"] <= 3:          # le chiamate della gara
+                raise RuntimeError("503")
+            return await base(c, testo, add_usage, livello)
+        with mock.patch.object(gara, "_una", una), mock.patch.object(gara, "candidati", lambda: [LITE, FLASH]):
+            p = asyncio.run(self.consulta.a_cascata("{}", 2.0, None))
+        self.assertIn("ripiego", p["_fonte"])
+
+    def test_lenti_poi_ripiego_veloce(self):
+        tempi = {("lite", "high"): 5, ("flash", "high"): 5, ("lite", "low"): 5, ("flash", "low"): 5}
+        with self.assertRaises(Exception):
+            self._corri(tempi, (), timeout=1.0)   # nessuno risponde nemmeno nel ripiego: decide il codice
+
+    def test_tutti_falliti_solleva(self):
+        falliti = {(n, lv) for n in ("lite", "flash") for lv in gara.LIVELLI}
+        with self.assertRaises(Exception):
+            self._corri({}, falliti)

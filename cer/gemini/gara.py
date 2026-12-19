@@ -217,3 +217,39 @@ async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None 
         for t in compiti:
             if not t.done():
                 t.cancel()
+
+
+async def ripiego(testo: str, timeout_s: float, add_usage: Callable | None = None,
+                  lista: list[Candidato] | None = None, n: int = 2) -> dict:
+    """Secondo tentativo dopo una gara fallita o scaduta: i modelli più veloci (latenza misurata al livello base),
+    al livello base, su chiavi diverse. Vince la prima risposta valida entro timeout_s; altrimenti solleva e
+    decide il codice."""
+    lista = candidati() if lista is None else lista
+    if not lista or timeout_s <= 0:
+        raise RuntimeError("nessun ripiego possibile")
+    base = livello_base()
+    tab = latenze()
+    veloci = sorted(lista, key=lambda c: tab.get(c.modello, {}).get(base, 99.0))[:max(1, n)]
+    compiti = [asyncio.create_task(_una(c, testo, add_usage, base)) for c in veloci]
+    errori: list[str] = []
+    fine = time.monotonic() + timeout_s
+    try:
+        in_corsa = set(compiti)
+        while in_corsa:
+            resto = fine - time.monotonic()
+            if resto <= 0:
+                break
+            fatti, in_corsa = await asyncio.wait(in_corsa, timeout=resto, return_when=asyncio.FIRST_COMPLETED)
+            for t in fatti:
+                try:
+                    p = t.result()
+                except Exception as e:  # noqa: BLE001
+                    errori.append(repr(e)[:120])
+                    continue
+                p["_fonte"] = "ripiego " + str(p.get("_fonte", ""))
+                return p
+        raise asyncio.TimeoutError(f"ripiego senza risposta in {timeout_s:.1f}s; errori: {errori}")
+    finally:
+        for t in compiti:
+            if not t.done():
+                t.cancel()
