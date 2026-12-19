@@ -1,4 +1,4 @@
-"""Catena di ripiego di agente.decide (A6): nessuna rete, nessun ArenaClient; i punti di rottura sono finti.
+"""Catena di ripiego di Agente.decide (cer/turno.py, A6): nessuna rete, nessun ArenaClient; i punti di rottura sono finti.
 Avvio: .venv/bin/python -m unittest discover -s tests -v"""
 import asyncio
 import json
@@ -14,8 +14,9 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-import agente  # noqa: E402
 from cer import comuni, contesto, sicurezza, strategia  # noqa: E402
+from cer.registrazione import Registro, riduci  # noqa: E402
+from cer.turno import Agente  # noqa: E402
 from fixtures import osservazione  # noqa: E402
 from validatore import valida as severo  # noqa: E402
 
@@ -32,11 +33,7 @@ def _osservazioni():
 class CatenaDiRipiego(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        self.p_reg = mock.patch.object(agente, "REGISTRAZIONI", self.dir)
-        self.p_reg.start()
-        self.p_cli = mock.patch.object(agente, "client", None)
-        self.p_cli.start()
-        mock.patch.object(agente, "USA_GEMINI", False).start()  # mai Gemini vero nei test (.env può accenderlo)
+        self.agente = Agente(client=None, usa_gemini=False, registro=Registro(self.dir))  # mai Gemini vero nei test
         strategia.memoria.clear()
         contesto.azzera()
 
@@ -45,7 +42,7 @@ class CatenaDiRipiego(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _gira(self, obs):
-        d = asyncio.run(agente.decide(obs))
+        d = asyncio.run(self.agente.decide(obs))
         tick = int(comuni.numero(obs.get("tick")))
         diario_f = self.dir / str(obs.get("match_id")) / f"diario_{tick:03d}.json"
         diario = json.loads(diario_f.read_text()) if diario_f.exists() else None
@@ -77,7 +74,7 @@ class CatenaDiRipiego(unittest.TestCase):
     def test_gemini_rotto(self):
         async def rotto(*a, **k):
             raise RuntimeError("gemini")
-        with mock.patch.object(agente, "USA_GEMINI", True), mock.patch.object(agente, "con_gemini", rotto):
+        with mock.patch.object(self.agente, "usa_gemini", True), mock.patch.object(self.agente, "con_gemini", rotto):
             for obs in _osservazioni():
                 d, diario = self._gira(obs)
                 self._controlla(d, obs, diario, "senza_gemini", ["gemini"])
@@ -94,7 +91,7 @@ class CatenaDiRipiego(unittest.TestCase):
             if isinstance(d, dict) and d.get("marcatore"):
                 raise ValueError("decisione strana")
             return vera(d, *a, **k)
-        with mock.patch.object(agente, "USA_GEMINI", True), mock.patch.object(agente, "con_gemini", strano), \
+        with mock.patch.object(self.agente, "usa_gemini", True), mock.patch.object(self.agente, "con_gemini", strano), \
                 mock.patch.object(sicurezza, "valida", valida_finta):
             for obs in _osservazioni():
                 d, diario = self._gira(obs)
@@ -171,16 +168,16 @@ class CatenaDiRipiego(unittest.TestCase):
         self.assertEqual(severo(d, {}), [])
 
     def test_eventi_salvati(self):
-        agente.evento({"type": "match_start", "match_id": "mx", "limits": {}})
-        agente.evento({"type": "ack", "tick": 4, "accepted": True, "late": False, "errors": []})
-        agente.evento({"type": "match_end", "match_id": "mx"})
-        agente.evento({"type": "ack", "tick": None})
-        agente.evento("spazzatura")
+        self.agente.evento({"type": "match_start", "match_id": "mx", "limits": {}})
+        self.agente.evento({"type": "ack", "tick": 4, "accepted": True, "late": False, "errors": []})
+        self.agente.evento({"type": "match_end", "match_id": "mx"})
+        self.agente.evento({"type": "ack", "tick": None})
+        self.agente.evento("spazzatura")
         nomi = {p.name for p in (self.dir / "mx").iterdir()}
         self.assertTrue({"match_start.json", "ack_004.json", "match_end.json"} <= nomi, nomi)
 
     def test_riduci(self):
-        x = agente._riduci({"a": float("nan"), "b": list(range(100)), "c": {1, 2}, "d": object(), "e": "x" * 500})
+        x = riduci({"a": float("nan"), "b": list(range(100)), "c": {1, 2}, "d": object(), "e": "x" * 500})
         json.dumps(x, allow_nan=False)
         self.assertIsNone(x["a"])
         self.assertEqual(len(x["b"]), 30)

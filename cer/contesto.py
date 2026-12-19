@@ -32,6 +32,11 @@ def azzera() -> None:
     _stato.clear()
 
 
+def stato_partita() -> dict:
+    """Memoria della partita in corso (la stessa che i moduli trovano in ctx["stato"])."""
+    return _stato
+
+
 def _prova(ctx: dict, nome: str, fn, *args):
     try:
         return fn(*args)
