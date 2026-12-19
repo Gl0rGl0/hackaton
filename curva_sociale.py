@@ -4,8 +4,7 @@
 
 Ipotesi: cambiare il sociale sposta solo la cassa (membri, energia e offerte restano quelli giocati).
 Per questo i risultati sono una stima: con meno cassa la strategia avrebbe fatto meno offerte.
-Nota: quando siamo in debito l'arena mette la cassa negativa e lo stesso importo in debt_cents,
-quindi qui si usa solo cash_cents.
+In debito l'arena mette la cassa negativa e lo stesso importo in debt_cents: qui si usa solo cash_cents.
 """
 from __future__ import annotations
 
@@ -36,80 +35,99 @@ def carica(mid: str) -> tuple[dict, list[dict]]:
     for f in sorted(cart.glob("tick_*.json")):
         o = json.loads(f.read_text())
         d = json.loads((cart / f.name.replace("tick_", "decisione_")).read_text())
-        y = o["cer"]["year_to_date"]
         turni.append({"t": o["tick"], "cassa": o["cer"]["cash_cents"] / 100,
-                      "inc": y.get("incentivo_maturato", 0.0), "soc": d["sociale_eur"]})
+                      "inc": o["cer"]["year_to_date"].get("incentivo_maturato", 0.0), "soc": d["sociale_eur"]})
     return ms, turni
 
 
-# ------------------------------------------------------------------ regole
+# ------------------------------------------------------------------ regole: (turno, n turni, stato) -> € da versare
 
-def regola_attuale(t, n, s):
+def come_giocato(t, n, s):
     return s["soc_giocato"]
 
 
-def svuota_fine(margine: float):
-    """Come giocato, ma all'ultimo turno si versa la cassa fino a `margine` € dal fido."""
+def _minimo(s) -> float:
+    return max(0.0, MINIMO_LEGALE * s["inc"] - s["versato"])
+
+
+def _spazio(s, margine: float) -> float:
+    """Cassa che si può versare restando a `margine` € dal fido, contando un turno precedente negativo."""
+    return s["cassa"] + FIDO - margine - max(0.0, -s["netto_prec"])
+
+
+def svuota(margine: float, ultimi: int = 1):
+    """Come giocato; negli ultimi `ultimi` turni si versa la cassa fino a `margine` € dal fido, divisa sui turni rimasti."""
     def r(t, n, s):
-        if t < n - 1:
+        rimasti = n - t
+        if rimasti > ultimi:
             return s["soc_giocato"]
-        spazio = s["cassa"] + FIDO - margine - max(0.0, -s["netto_prec"])
-        return max(s["soc_giocato"], spazio)
+        return max(s["soc_giocato"], _minimo(s), _spazio(s, margine) / rimasti)
     return r
 
 
-def curva(q0: float, q1: float, margine_fine: float | None, riserva: float = 3000.0):
-    """Quota dell'incentivo che sale da q0 a q1 durante l'anno, pagata a rate e solo se la cassa lo permette;
-    se margine_fine non è None, all'ultimo turno si svuota la cassa fino a quel margine dal fido."""
+def curva(q0: float, q1: float, margine_fine: float | None = None, riserva: float = 3000.0):
+    """Quota dell'incentivo da q0 a q1 durante l'anno, a rate e solo se la cassa lo permette;
+    con margine_fine, all'ultimo turno si svuota la cassa fino a quel margine dal fido."""
     def r(t, n, s):
-        minimo = max(0.0, MINIMO_LEGALE * s["inc"] - s["versato"])
         if margine_fine is not None and t == n - 1:
-            spazio = s["cassa"] + FIDO - margine_fine - max(0.0, -s["netto_prec"])
-            return max(minimo, spazio)
+            return max(_minimo(s), _spazio(s, margine_fine))
         q = q0 + (q1 - q0) * t / max(n - 1, 1)
         ritardo = max(0.0, q * s["inc"] - s["versato"])
         disponibile = max(0.0, s["cassa"] + FIDO - 1500 - riserva)
-        return max(minimo, min(0.5 * ritardo, 0.2 * disponibile))
+        return max(_minimo(s), min(0.5 * ritardo, 0.2 * disponibile))
     return r
 
 
-REGOLE = {
-    "Come giocato": regola_attuale,
-    "Come giocato + svuoto la cassa all'ultimo turno": svuota_fine(4000),
-    "Curva 8% → 16% + svuoto all'ultimo turno": curva(0.08, 0.16, 4000),
-    "Curva 10% → 20% + svuoto all'ultimo turno": curva(0.10, 0.20, 4000),
+GRUPPI = {
+    "1. Svuotare all'ultimo turno: quanto margine tenere dal fido": {
+        "Come giocato": come_giocato,
+        "Svuoto, margine 6.000 €": svuota(6000),
+        "Svuoto, margine 4.000 €": svuota(4000),
+        "Svuoto, margine 2.000 €": svuota(2000),
+    },
+    "2. Quando svuotare: ultimo turno o ultimi turni (margine 4.000 €)": {
+        "Solo l'ultimo turno": svuota(4000, 1),
+        "Diviso sugli ultimi 2 turni": svuota(4000, 2),
+        "Diviso sugli ultimi 3 turni": svuota(4000, 3),
+    },
+    "3. Curve durante l'anno, senza svuotare": {
+        "Come giocato": come_giocato,
+        "Fissa 12%": curva(0.12, 0.12),
+        "Curva 10% → 16%": curva(0.10, 0.16),
+        "Curva 12% → 20%": curva(0.12, 0.20),
+    },
 }
+STRESS = (0, 5_000, 10_000)   # € in meno nell'ultimo turno rispetto a quanto successo (es. maltempo)
 
 
-def simula(turni: list[dict], fine: dict, regola, giorni: float) -> dict:
+def simula(turni: list[dict], fine: dict, regola, giorni: float, stress: float = 0.0) -> dict:
     n = len(turni)
-    extra_cum, versato, interessi = 0.0, 0.0, 0.0
-    cassa_min, turno_min, rifiutato = float("inf"), None, 0.0
+    extra_cum, versato, interessi, rifiutato = 0.0, 0.0, 0.0, 0.0
+    cassa_min = float("inf")
     for i, r in enumerate(turni):
         cassa = r["cassa"] - extra_cum - interessi
         netto_prec = (r["cassa"] - turni[i - 1]["cassa"] + turni[i - 1]["soc"]) if i else 0.0
         s = {"cassa": cassa, "inc": r["inc"], "versato": versato, "soc_giocato": r["soc"], "netto_prec": netto_prec}
         voglio = regola(r["t"], n, s)
-        # oltre il fido il versamento non passa
-        paga = max(0.0, min(voglio, cassa + FIDO))
+        paga = max(0.0, min(voglio, cassa + FIDO))  # oltre il fido il versamento non passa
         rifiutato += voglio - paga
-        if cassa - paga < cassa_min:
-            cassa_min, turno_min = cassa - paga, r["t"] + 1
+        cassa_min = min(cassa_min, cassa - paga)
         versato += paga
         extra_cum += paga - r["soc"]
-        # interessi in più sul debito in più (fino al turno dopo)
-        debito_vero = max(0.0, -r["cassa"])
-        debito_sim = max(0.0, -(cassa - paga + r["soc"]))
+        debito_vero, debito_sim = max(0.0, -r["cassa"]), max(0.0, -(cassa - paga + r["soc"]))
         interessi += INTERESSE_GIORNO * giorni * max(0.0, debito_sim - debito_vero)
+    # ultimo turno dopo la decisione, prima del conguaglio: flussi reali senza il sociale, meno lo stress
+    netto_ultimo = fine["cassa_finale"] - fine["conguaglio"] - turni[-1]["cassa"] + turni[-1]["soc"]
+    prima_conguaglio = turni[-1]["cassa"] - extra_cum - interessi - turni[-1]["soc"] + netto_ultimo - stress
     sociale = fine["sociale"] + extra_cum
-    cassa_finale = fine["cassa_finale"] - extra_cum - interessi
-    return {"sociale": sociale, "quota": sociale / fine["incentivo"], "cassa_finale": cassa_finale,
-            "cassa_min": cassa_min, "turno_min": turno_min, "interessi": interessi, "rifiutato": rifiutato,
-            "extra": extra_cum}
+    return {"sociale": sociale, "quota": sociale / fine["incentivo"],
+            "cassa_finale": fine["cassa_finale"] - extra_cum - interessi - stress,
+            "cassa_min": min(cassa_min, prima_conguaglio), "prima_conguaglio": prima_conguaglio,
+            "rifiutato": rifiutato}
 
 
 def delta_punti(d_soc: float, d_cassa: float) -> tuple[float, float]:
-    """Variazione del totale (sociale 25%, economico 40%) nel caso peggiore e migliore."""
+    """Variazione del totale (sociale 25%, economico 40%): caso peggiore e migliore."""
     peggio = 0.25 * d_soc / EURO_PER_PUNTO_SOCIALE[1] + 0.4 * d_cassa / EURO_PER_PUNTO_ECONOMICO[0]
     meglio = 0.25 * d_soc / EURO_PER_PUNTO_SOCIALE[0] + 0.4 * d_cassa / EURO_PER_PUNTO_ECONOMICO[1]
     return peggio, meglio
@@ -123,84 +141,99 @@ def eur(x: float) -> str:
     return f"{x:,.0f}".replace(",", ".")
 
 
-NOTE = """## Cosa si vede
+def riga(nome: str, r: dict, base: dict) -> str:
+    lo, hi = delta_punti(r["sociale"] - base["sociale"], r["cassa_finale"] - base["cassa_finale"])
+    dp = "–" if abs(r["sociale"] - base["sociale"]) < 1 else f"{lo:+.2f} / {hi:+.2f}".replace(".", ",")
+    avviso = " ⚠" if r["cassa_min"] < -FIDO + 1500 else ""
+    out = (f"| {nome} | {eur(r['sociale'])} € | {pct(r['quota'])} | {eur(r['cassa_finale'])} € | "
+           f"{eur(r['cassa_min'])} €{avviso} | {dp} |")
+    if r["rifiutato"] > 1:
+        out += f"\n| ↳ non sarebbero passati (oltre il fido) | {eur(r['rifiutato'])} € | | | | |"
+    return out
 
-**Conta soprattutto l'ultimo turno.** Nella Manche 1, versando all'ultimo turno la cassa disponibile
-(tenendo 4.000 € di margine dal fido) il sociale passa da circa 26.400 a 35.400 € (dal 12% al 16%
-dell'incentivo). La cassa finale scende da 48.300 a 39.300 €, ma resta ampia perché dopo l'ultimo
-turno arriva il conguaglio (44.000 €), che con le regole attuali rimane fermo in cassa.
 
-**Con lo svuotamento finale, la curva durante l'anno non cambia il totale.** Nella Manche 1 le tre
-regole con svuotamento danno lo stesso risultato: versare di più durante l'anno lascia solo meno cassa
-da versare alla fine. La curva serve quando alla fine non c'è spazio, come nella prova, che chiudeva
-in debito: lì la curva 8% → 16% porta il sociale da 7.550 a circa 9.800 €, con una cassa minima di
-−4.200 €, ancora lontana dal fido (−7.500 €).
-
-**Proposta:** tenere la quota attuale durante l'anno (12%) e aggiungere lo svuotamento all'ultimo
-turno, con un margine dal fido. Una curva leggera può servire come rete, nelle partite in cui la cassa
-è bassa alla fine.
-
-## Come leggere i numeri
-
-- **Ipotesi principale:** cambiare il sociale sposta solo la cassa. Membri, energia e offerte restano
-  quelli giocati. Durante l'anno non è del tutto vero, perché con meno cassa la strategia fa meno offerte.
-  All'ultimo turno invece l'effetto è trascurabile: chi entrerebbe dopo non porta più niente.
-- **Cassa minima** è misurata al momento della decisione. Nell'ultimo turno, dopo la decisione e prima
-  del conguaglio, ci sono ancora i flussi del turno. Nella Manche 1 l'ultimo turno ha avuto un netto di
-  circa −1.300 € (senza il sociale), quindi la cassa sarebbe scesa a circa −4.800 €: ancora 2.700 €
-  dal fido.
-- **Δ punti stimato:** variazione del totale dovuta a sociale (25%) ed economico (40%). Si basa su
-  quanto costa un punto, stimato in modo grezzo confrontando la sandbox (sociale 415 € → 0,07) con la
-  prova (7.550 € → 3,04). Viene circa 2.000-4.000 € per un punto sociale e almeno 10.000 € per un
-  punto economico. Sono mondi diversi con bot diversi, quindi va presa come ordine di grandezza. Il
-  segno però resta positivo anche nel caso peggiore.
-- **Rischio da verificare:** diamo per scontato che l'insolvenza sia valutata dopo il conguaglio di
-  fine anno. Il README non lo dice in modo esplicito. Per questo il margine dal fido è ampio (4.000 €).
-
-## Un errore trovato nel frattempo
-
-Quando la CER è in debito, l'arena mette la cassa negativa in `cash_cents` **e** lo stesso importo in
-`debt_cents` (per esempio −3.524 € e 3.524 € nella prova, turno 4). Cruscotto, resoconto e
-`sicurezza.disponibile()` calcolano "cassa − debito" e quindi contano il debito due volte. Nella prova
-la cassa minima vera è −3.524 €, non −7.049 €. Per la strategia l'effetto è prudente, perché in debito
-pensa di avere meno budget, ma va corretto.
-
-## Prossimi passi
-
-1. Avere il punteggio della Manche 1 per voce, per stimare meglio quanto vale un euro nel sociale.
-2. Decidere con Leonardo se aggiungere lo svuotamento finale in `strategia.sociale()`.
-3. Correggere il doppio conteggio del debito.
-"""
+TESTA = ["| Regola | Sociale | % incentivo | Cassa finale | Cassa minima | Δ punti (peggio / meglio) |",
+         "|---|---|---|---|---|---|"]
 
 
 def main() -> None:
-    righe = ["# Curva per il fondo sociale: prova sulle partite registrate", "",
-             "Prova in locale, senza arena. Per ogni partita rigiochiamo la **cassa** turno per turno "
-             "con regole diverse per il fondo sociale e guardiamo quanto avremmo versato, quanto sarebbe "
-             "rimasto in cassa e quanto vicino al fido saremmo arrivati.", ""]
+    righe = ["# Fondo sociale: prove sulle partite registrate", "",
+             "Prove in locale, senza arena. Per ogni partita rigiochiamo la **cassa** turno per turno con regole "
+             "diverse per il fondo sociale. **Cassa minima** è il punto più basso, compreso l'ultimo turno prima "
+             "del conguaglio; ⚠ vuol dire a meno di 1.500 € dal fido.", ""]
+    dati = {mid: carica(mid) for mid in PARTITE}
+    for titolo, regole in GRUPPI.items():
+        righe += [f"## {titolo}", ""]
+        for mid, fine in PARTITE.items():
+            ms, turni = dati[mid]
+            giorni = float(ms.get("tick_days") or 15)
+            base = simula(turni, fine, come_giocato, giorni)
+            righe += [f"**{fine['nome']}**", ""] + TESTA
+            righe += [riga(nome, simula(turni, fine, regola, giorni), base) for nome, regola in regole.items()]
+            righe.append("")
+
+    righe += ["## 4. Stress: l'ultimo turno va peggio del previsto", "",
+              "Stessa regola (svuoto all'ultimo turno, margine 4.000 €), ma nell'ultimo turno entrano X € in meno "
+              "di quanto è successo davvero, per esempio per maltempo. Conta la cassa prima del conguaglio: se "
+              "va oltre il fido, i pagamenti di quel turno non passano.", "",
+              "| Partita | Ultimo turno | Cassa prima del conguaglio: come giocato | con svuotamento | Margine dal fido |",
+              "|---|---|---|---|---|"]
     for mid, fine in PARTITE.items():
-        ms, turni = carica(mid)
+        ms, turni = dati[mid]
         giorni = float(ms.get("tick_days") or 15)
-        base = simula(turni, fine, regola_attuale, giorni)
-        righe += [f"## {fine['nome']} (`{mid}`)", "",
-                  f"{len(turni)} turni da {giorni:.0f} giorni · incentivo dell'anno {eur(fine['incentivo'])} € · "
-                  f"conguaglio a fine anno {eur(fine['conguaglio'])} €", "",
-                  "| Regola | Sociale versato | % incentivo | Cassa finale | Cassa minima (turno) | Δ punti stimato |",
-                  "|---|---|---|---|---|---|"]
-        for nome, regola in REGOLE.items():
-            r = simula(turni, fine, regola, giorni)
-            lo, hi = delta_punti(r["sociale"] - base["sociale"], r["cassa_finale"] - base["cassa_finale"])
-            dp = "–" if nome == "Come giocato" else f"da {lo:+.2f} a {hi:+.2f}".replace(".", ",")
-            avviso = " ⚠" if r["cassa_min"] < -FIDO + 1500 else ""
-            righe.append(f"| {nome} | {eur(r['sociale'])} € | {pct(r['quota'])} | {eur(r['cassa_finale'])} € | "
-                         f"{eur(r['cassa_min'])} € (t{r['turno_min']}){avviso} | {dp} |")
-            if r["rifiutato"] > 1:
-                righe.append(f"| ↳ versamenti che non sarebbero passati (oltre il fido) | {eur(r['rifiutato'])} € | | | | |")
-        righe.append("")
+        for x in STRESS:
+            a = simula(turni, fine, come_giocato, giorni, x)
+            b = simula(turni, fine, svuota(4000), giorni, x)
+            m = b["prima_conguaglio"] + FIDO
+            righe.append(f"| {fine['nome']} | −{eur(x)} € | {eur(a['prima_conguaglio'])} € | "
+                         f"{eur(b['prima_conguaglio'])} € | {eur(m)} €{' ⚠' if m < 1500 else ''} |")
+    righe.append("")
     righe += NOTE.splitlines()
     (QUI / "report_curva_sociale.md").write_text("\n".join(righe) + "\n")
     print("\n".join(righe))
 
+
+NOTE = """## Cosa ne ricaviamo
+
+**Il margine giusto è circa 4.000 € dal fido.** Nella Manche 1 svuotare con 4.000 € di margine porta il
+sociale dal 12% al 16% dell'incentivo (+9.000 €) e la cassa scende al massimo a −4.845 €, compreso
+l'ultimo turno: 2.655 € dal fido. Con 2.000 € di margine si guadagnano altri 2.000 € di sociale, ma si
+arriva a 640 € dal fido: troppo poco. Con 6.000 € è più prudente e rende un po' meno.
+
+**Meglio dividere lo svuotamento sugli ultimi 3 turni.** Nella Manche 1 il totale non cambia, perché a
+decidere è la cassa di fine anno. Nella prova invece la cassa era alta tre turni prima della fine e poi è
+scesa: dividendo si versa quando i soldi ci sono (10.100 € invece di 8.000 €). Non costa niente in più.
+
+**Le curve durante l'anno aiutano, ma meno.** Senza svuotamento, una curva 10% → 16% porta la Manche 1
+dal 12% al 14,3% (+5.100 €), con la cassa che scende al massimo a −1.000 €. Con lo svuotamento invece il
+totale lo decide la cassa finale, e la curva non aggiunge niente.
+
+**Il rischio dell'ultimo turno è piccolo.** L'ultimo turno è a dicembre e porta poco incentivo: circa
+800 € nella Manche 1, circa 2.700 € nella prova. Anche un maltempo che lo azzerasse toglierebbe al massimo
+l'80% di quella cifra, quindi qualche centinaio di euro, ben dentro i 4.000 € di margine. Gli stress da
+5.000 e 10.000 € della tabella 4 sono casi estremi, messi per vedere dove si rompe: in quei casi la cassa
+andrebbe oltre il fido prima del conguaglio.
+
+**Proposta per `strategia.sociale()`:**
+1. durante l'anno resta il 12% di oggi;
+2. negli ultimi 3 turni si versa in più la cassa che supera il margine di 4.000 € dal fido, divisa sui
+   turni rimasti;
+3. il margine si alza se le previsioni dell'ultimo turno annunciano eventi negativi.
+
+## Come leggere i numeri
+
+- **Ipotesi principale:** cambiare il sociale sposta solo la cassa. Membri, energia e offerte restano
+  quelli giocati. Negli ultimi turni è un'ipotesi ragionevole, perché chi entrerebbe dopo non porta quasi
+  niente. Durante l'anno lo è meno.
+- **Δ punti:** variazione del totale dovuta a sociale (25%) ed economico (40%). Si basa su una stima grezza
+  di quanto costa un punto: 2.000-4.000 € per un punto sociale e almeno 10.000 € per un punto economico,
+  dal confronto tra sandbox e prova, che sono mondi diversi. È un ordine di grandezza, ma il segno resta
+  positivo anche nel caso peggiore.
+- **Da verificare:** diamo per scontato che l'insolvenza sia valutata dopo il conguaglio di fine anno.
+  Il README non lo dice in modo esplicito: per questo il margine resta ampio.
+- **Debito:** qui la cassa è letta solo da `cash_cents`. Il debito è già dentro (vedi la PR sul debito
+  contato due volte).
+"""
 
 if __name__ == "__main__":
     main()
