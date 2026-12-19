@@ -45,8 +45,18 @@ def sociale_minimo(obs: dict) -> float:
     return max(0.0, dovuto - numero(ytd.get("sociale")))
 
 
-def disponibile(obs: dict) -> float:
-    """Quanto possiamo spendere in questo turno senza avvicinarci troppo al fido."""
+def _crisi(ctx) -> bool:
+    c = ctx.get("cfg") if isinstance(ctx, dict) else None
+    return bool(getattr(c, "USA_CRISI", False))
+
+
+def disponibile(obs: dict, ctx: dict | None = None, rosso: bool = True) -> float:
+    """Quanto possiamo spendere in questo turno senza avvicinarci troppo al fido.
+    Con ctx e USA_CRISI (B1): cassa netta − pavimento − riserva, senza contare due volte il debito (quando la
+    cassa è negativa debt_cents = −cash_cents). rosso=False: pavimento zero (sociale in più e campagne)."""
+    if _crisi(ctx):
+        import cassa
+        return cassa.spendibile(obs, ctx, rosso=rosso)
     cer = _d(obs.get("cer"))
     cassa = numero(cer.get("cash_cents"), -math.inf) / 100
     debito = numero(cer.get("debt_cents")) / 100
@@ -86,15 +96,31 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
     if out["listino"] != d.get("listino"):
         note.append(f"listino corretto (tetto {listino_max} €/kWh)")
 
-    budget = disponibile(obs)
+    crisi = _crisi(ctx)
+    budget = disponibile(obs, ctx if crisi else None)
+    # con USA_CRISI il rosso (pavimento negativo) vale solo per bonus e listino, mai per sociale e campagne
+    budget_pos = disponibile(obs, ctx, rosso=False) if crisi else budget
     minimo = sociale_minimo(obs)
     sociale = numero(d.get("sociale_eur"))
     # il minimo legale passa prima di offerte e campagne
-    if sociale > max(budget, minimo):
-        note.append(f"sociale ridotto da {sociale:.2f} a {max(budget, minimo):.2f}")
-        sociale = max(budget, minimo)
+    if crisi:  # con USA_CRISI lo spendibile è già al netto del minimo legale del sociale
+        budget += minimo
+        budget_pos += minimo
+    tetto_soc = max(min(budget, budget_pos), minimo)
+    if sociale > tetto_soc:
+        note.append(f"sociale ridotto da {sociale:.2f} a {tetto_soc:.2f}")
+        sociale = tetto_soc
     out["sociale_eur"] = round(sociale, 2)
     budget -= sociale
+    budget_pos -= sociale
+    quota_ing, in_crisi, fido_ok = 0.0, False, True
+    if crisi:
+        cfg = ctx["cfg"]
+        quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
+        sem = _d(ctx.get("semaforo"))
+        in_crisi = sem.get("livello") in ("arancione", "rosso")
+        cassa_ora = numero(_d(obs.get("cer")).get("cash_cents"), -math.inf) / 100
+        fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
 
     ids = {c.get("id") for c in candidati(obs) if isinstance(c.get("id"), str)}
     bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
@@ -103,13 +129,19 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
     for o in _l(d.get("offerte")):
         o = _d(o)
         cid, bonus = o.get("candidate_id"), round(numero(o.get("bonus_eur"), 0.0, bonus_max), 2)
+        if crisi and in_crisi and bonus > quota_ing:
+            bonus = round(min(bonus, quota_ing), 2)  # arancione/rosso: solo offerte che si pagano da sole
+        # un'offerta entro la quota d'ingresso si paga da sola: non consuma budget (finché il fido regge)
+        gratis = crisi and fido_ok and bonus <= quota_ing
         if cid not in ids or any(x["candidate_id"] == cid for x in offerte) or bonus <= 0:
             note.append(f"offerta scartata: {str(cid)[:20]}")
-        elif len(offerte) >= max_offerte or bonus > budget:
+        elif len(offerte) >= max_offerte or (bonus > budget and not gratis):
             note.append(f"offerta {cid} oltre il numero massimo o il budget")
         else:
             offerte.append({"candidate_id": cid, "bonus_eur": bonus})
-            budget -= bonus
+            if not gratis:
+                budget -= bonus
+                budget_pos -= bonus
     out["offerte"] = offerte
 
     tipi = {t for t in _l(limite(obs, "tipi_candidato", [])) if isinstance(t, str)}
@@ -125,11 +157,12 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
         costo = contatti * puntata  # stima prudente: puntata per contatto
         if tipo not in tipi or any(x["tipo"] == tipo for x in campagne) or contatti < 1 or puntata <= 0:
             note.append(f"campagna scartata: {str(tipo)[:20]}")
-        elif costo > budget:
+        elif costo > min(budget, budget_pos):
             note.append(f"campagna {tipo} oltre il budget")
         else:
             campagne.append({"tipo": tipo, "contatti": contatti, "puntata_eur": puntata})
             budget -= costo
+            budget_pos -= costo
     out["campagne"] = campagne
     return out
 
