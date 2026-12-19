@@ -430,12 +430,12 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
         _ammorbidisci(listino, obs, obs.get("limits"), ctx)
     applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx)
     if cfg.USA_CRISI:
-        from cer import cassa
-        cassa.tetto_premi(listino, a, obs, membri, par, ctx, info)
+        from cer.listino import premi
+        premi.tetto_premi(listino, a, obs, membri, par, ctx, info)
 
     if cfg.USA_SOCIALE:
-        from cer import cassa
-        soc = cassa.sociale(obs, a, par, ctx)
+        from cer.sociale import puntuale
+        soc = puntuale.sociale(obs, a, par, ctx)
     else:
         soc = sociale(obs, a, par, ctx)
     budget = budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)

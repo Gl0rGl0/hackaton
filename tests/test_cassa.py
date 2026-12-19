@@ -17,7 +17,9 @@ from cer import config  # noqa: E402
 from cer import contesto  # noqa: E402
 from cer import sicurezza  # noqa: E402
 from cer import strategia  # noqa: E402
+from cer.cassa import comune  # noqa: E402
 from cer.cassa.disponibile import disponibile  # noqa: E402
+from cer.sociale import puntuale  # noqa: E402
 from cer.sociale.minimo import sociale_minimo  # noqa: E402
 
 M1 = RADICE / "registrazioni" / "m261219-89cb5b"
@@ -54,7 +56,7 @@ class Previsione(unittest.TestCase):
             k = s1["tick"]
             if k + 1 < len(obs):
                 acc = obs[k + 1]["cer"]["last_tick"]["movimenti_cents"].get("acconto", 0) / 100
-                errori.append(abs(s1["base"] - cassa._cassa(obs[k + 1])) / max(acc, 1.0))
+                errori.append(abs(s1["base"] - comune.cassa_eur(obs[k + 1])) / max(acc, 1.0))
         # piano: errore medio entro il 15% dell'acconto del mese (misurato 14,3%)
         self.assertLess(sum(errori) / len(errori), 0.15)
 
@@ -83,8 +85,8 @@ class Semaforo(unittest.TestCase):
             if "acconto" not in mov:
                 continue
             fine = comuni.data(obs[t - 1]["tick_end"])
-            giorno = max(cassa._fine_mesi(comuni.data(obs[t - 1]["tick_start"]), fine))
-            if cassa._cassa(obs[t]) < cassa.pavimento({"cfg": CFG}, giorno):
+            giorno = max(comune.fine_mesi(comuni.data(obs[t - 1]["tick_start"]), fine))
+            if comune.cassa_eur(obs[t]) < cassa.pavimento({"cfg": CFG}, giorno):
                 primo = t - 1   # turno nel quale è arrivato quel saldo
                 break
         self.assertIsNotNone(primo)
@@ -121,7 +123,7 @@ class TettoPremi(unittest.TestCase):
         d = strategia.decide(o, None, ctx)
         a = analisi.analizza(o, None, ctx)
         membri = strategia._membri_attesi(a, o, ctx)
-        gm = cassa._giorni_mese(comuni.data(o["tick_start"]))
+        gm = comune.giorni_mese(comuni.data(o["tick_start"]))
         premi = strategia.costo_listino(d["listino"], membri) / a.giorni * gm
         acconto = CFG.QUOTA_ACCONTO * cassa.entrata_turno(a) / a.giorni * gm
         return premi, acconto, ctx, d
@@ -149,8 +151,8 @@ class Sociale(unittest.TestCase):
         ms, obs, ctxs = contesti(M1)
         o, c = obs[-1], ctxs[-1]
         self.assertTrue(cassa.ultimo_turno(o, c))
-        soc = cassa.sociale(o, None, {}, c)
-        cassa0 = cassa._cassa(o)
+        soc = puntuale.sociale(o, None, {}, c)
+        cassa0 = comune.cassa_eur(o)
         minimo = sociale_minimo(o)
         self.assertLessEqual(soc, max(minimo, cassa0 - CFG.SOCIALE_ULTIMO_MARGINE_EUR) + 0.01)
         dopo = cassa.previsione(o, c, sociale_turno=soc)["dopo_ultimo_saldo_base"]
@@ -168,7 +170,7 @@ class Sociale(unittest.TestCase):
         o["cer"]["cash_cents"] = 250000
         contesto.azzera()
         c = contesto.prepara(o, ms, CFG)
-        soc = cassa.sociale(o, None, {}, c)
+        soc = puntuale.sociale(o, None, {}, c)
         self.assertLessEqual(soc, max(sociale_minimo(o), 2500 - CFG.SOCIALE_ULTIMO_MARGINE_EUR) + 0.01)
         dopo = cassa.previsione(o, c, sociale_turno=soc)["dopo_ultimo_saldo_base"]
         self.assertTrue(dopo >= -0.01 or soc <= sociale_minimo(o) + 0.01)
@@ -179,14 +181,14 @@ class Sociale(unittest.TestCase):
         o["cer"]["cash_cents"], o["cer"]["debt_cents"] = -100000, 100000
         contesto.azzera()
         c = contesto.prepara(o, ms, CFG)
-        self.assertAlmostEqual(cassa.sociale(o, None, {}, c), round(sociale_minimo(o), 2), delta=0.01)
+        self.assertAlmostEqual(puntuale.sociale(o, None, {}, c), round(sociale_minimo(o), 2), delta=0.01)
 
     def test_puntuale_durante_l_anno(self):
         ms, obs, ctxs = contesti(M1)
         o, c = obs[16], ctxs[16]   # agosto, cassa 12.000 €
         ytd = o["cer"]["year_to_date"]
         punt = CFG.QUOTA_SOCIALE_BASE * ytd["incentivo_maturato"] - ytd["sociale"]
-        soc = cassa.sociale(o, None, {}, c)
+        soc = puntuale.sociale(o, None, {}, c)
         self.assertLessEqual(soc, max(punt, sociale_minimo(o)) + 0.01)
         self.assertGreaterEqual(soc, sociale_minimo(o) - 0.01)
 
@@ -202,7 +204,7 @@ class Robustezza(unittest.TestCase):
             self.assertNotIn("errori", ctx, ctx.get("errori"))
             for fn in (cassa.previsione, cassa.semaforo, cassa.spendibile):
                 fn(o, ctx)
-            cassa.sociale(o, None, {}, ctx)
+            puntuale.sociale(o, None, {}, ctx)
             cassa.budget_offerte(o, None, {}, [], {}, 0.0, 0.0, ctx)
             disponibile(o, ctx)
             if "cer" in o and isinstance(o.get("cer"), dict):
