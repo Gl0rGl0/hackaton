@@ -69,7 +69,7 @@ td.lungo { max-width: 320px; color: var(--testo2); }
 </header>
 <main>
   <div class="kpi" id="kpi"></div>
-  <div class="card"><div class="testa"><h2>Cassa meno debito (€)</h2><div class="legenda" id="leg-cassa"></div></div><div class="grafico" id="g-cassa"></div></div>
+  <div class="card"><div class="testa"><h2>Cassa (€), negativa se in debito</h2><div class="legenda" id="leg-cassa"></div></div><div class="grafico" id="g-cassa"></div></div>
   <div class="card"><div class="testa"><h2>Diario dei turni</h2></div><div class="diario"><table id="diario"></table></div></div>
 </main>
 <script>
@@ -196,10 +196,10 @@ function disegna() {
   $("info").textContent = u ? `${dati.kind || "manche"} · turno ${u.tick + 1}${dati.n_ticks ? " di " + dati.n_ticks : ""} · ${u.inizio}` : "nessun turno";
   const k = $("kpi"); k.replaceChildren();
   if (!u) { grafici([]); return; }
-  const netto = u.cassa - u.debito, margine = netto + u.fido;
+  const netto = u.cassa, margine = netto + u.fido;
   const sociale = ytdVal(u, "sociale");
   k.append(
-    kpi("Cassa meno debito", fmt(netto) + " €", `margine dal fido ${fmt(margine)} €`, margine < 1500),
+    kpi("Cassa", fmt(netto) + " €", `margine dal fido ${fmt(margine)} €`, margine < 1500),
     kpi("Membri", fmt(u.membri), `+${u.entrati} entrati · ${u.usciti} usciti`),
     kpi("Energia condivisa, turno prec.", fmt(u.condivisa_kwh) + " kWh",
       u.immessa_kwh ? `${fmt(100 * u.condivisa_kwh / u.immessa_kwh)}% dell'immessa` : ""),
@@ -215,7 +215,7 @@ function grafici(T) {
   const u = T[T.length - 1];
   grafico("g-cassa", {
     etichette: T.map(t => String(t.tick + 1)),
-    serie: [{ nome: "cassa − debito", colore: "--s1", valori: T.map(t => t.cassa - t.debito) }],
+    serie: [{ nome: "cassa", colore: "--s1", valori: T.map(t => t.cassa) }],
     titoloX: i => `turno ${T[i].tick + 1} · ${T[i].inizio}`,
     rif: u ? [{ nome: "limite fido", valore: -u.fido, colore: "--critico" }] : [],
   });
@@ -230,7 +230,7 @@ function diario(T) {
     tdF.appendChild(h("span", r.fonte, "badge " + r.fonte));
     const decisione = `${r.dec_offerte} offerte (${fmt(r.dec_offerte_eur)} €) · sociale ${fmt(r.dec_sociale, 2)} €`;
     const note = [...r.note, r.gemini, r.errore].filter(Boolean).join(" · ") || "–";
-    x.append(h("td", r.tick + 1, "n"), tdF, h("td", fmt(r.cassa - r.debito), "n"),
+    x.append(h("td", r.tick + 1, "n"), tdF, h("td", fmt(r.cassa), "n"),
       h("td", `${r.membri} (+${r.entrati}/−${r.usciti})`, "n"), h("td", fmt(r.condivisa_kwh), "n"),
       h("td", decisione), h("td", note, "lungo"));
     t.appendChild(x);

@@ -45,13 +45,20 @@ def sociale_minimo(obs: dict) -> float:
     return max(0.0, dovuto - numero(ytd.get("sociale")))
 
 
-def disponibile(obs: dict) -> float:
-    """Quanto possiamo spendere in questo turno senza avvicinarci troppo al fido."""
-    cer = _d(obs.get("cer"))
+def cassa_eur(cer: dict) -> float:
+    """Cassa in euro, debito compreso. In debito l'arena mette la cassa negativa e lo stesso importo in
+    debt_cents: è lo stesso debito, non va sottratto due volte. Lo si sottrae solo se fosse diverso."""
     cassa = numero(cer.get("cash_cents"), -math.inf) / 100
     debito = numero(cer.get("debt_cents")) / 100
+    if debito > 0 and abs(cassa + debito) > 0.01:
+        return cassa - debito
+    return cassa
+
+
+def disponibile(obs: dict) -> float:
+    """Quanto possiamo spendere in questo turno senza avvicinarci troppo al fido."""
     fido = numero(limite(obs, "fido_eur", 7500.0))
-    return cassa - debito + fido - RISERVA_CASSA_EUR
+    return cassa_eur(_d(obs.get("cer"))) + fido - RISERVA_CASSA_EUR
 
 
 def _serie(x, hi: float) -> list[float]:

@@ -14,7 +14,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from sicurezza import _d, _l, numero, sociale_minimo
+from sicurezza import _d, _l, cassa_eur, numero, sociale_minimo
 
 QUI = Path(__file__).parent
 REGISTRAZIONI = Path(sys.argv[1]) if len(sys.argv) > 1 else QUI / "registrazioni"
@@ -129,8 +129,7 @@ def turno(cartella: Path, f: Path) -> dict | None:
     return {
         "tick": int(numero(obs.get("tick"))),
         "inizio": testo(obs.get("tick_start"), 30),
-        "cassa": numero(cer.get("cash_cents"), -math.inf) / 100,
-        "debito": numero(cer.get("debt_cents")) / 100,
+        "cassa": cassa_eur(cer),
         "fido": numero(_d(obs.get("limits")).get("fido_eur"), default=7500),
         "membri": len(membri),
         "membri_per_tipo": dict(Counter(testo(m.get("type"), 40) for m in membri)),

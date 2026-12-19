@@ -72,7 +72,7 @@ def riassumi(obs: dict) -> dict:
         "turno": obs.get("tick"),
         "turni_totali": obs.get("n_ticks"),
         "cassa_eur": numero(cer.get("cash_cents"), -math.inf) / 100,
-        "debito_eur": numero(cer.get("debt_cents")) / 100,
+        "debito_gia_incluso_in_cassa_eur": numero(cer.get("debt_cents")) / 100,
         "fido_eur": _d(obs.get("limits")).get("fido_eur"),
         "budget_disponibile_eur": round(disponibile(obs), 2),
         "sociale_minimo_eur": round(sociale_minimo(obs), 2),
