@@ -246,6 +246,9 @@ def evento(msg: dict) -> None:
         elif tipo == "ack":
             t = int(sicurezza.numero(msg.get("tick"), -1, 10_000, -1))
             salva(msg.get("match_id") or _match_corrente["id"], f"ack_{t:03d}.json", msg)
+            if msg.get("accepted") is False:  # un rifiuto spegne le campagne per tutta la partita
+                import campagne
+                campagne.segna_ack({"stato": contesto._stato}, False)
         elif tipo == "match_end":
             salva(msg.get("match_id") or _match_corrente["id"], "match_end.json", msg)
     except Exception:  # noqa: BLE001  (un evento strano non deve fermare il client)
