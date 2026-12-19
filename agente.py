@@ -34,13 +34,16 @@ def tempo_gemini() -> float:
     return max(1.0, min(timeout * 0.5, timeout - 4))
 
 
-async def con_gemini(obs: dict, base: dict) -> dict:
+async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
     try:
         from gestore_cer.consulta import proponi
         p = await proponi(obs, tempo_gemini(), client.add_usage if client else None)
     except Exception as e:  # noqa: BLE001  (timeout, credenziali, quota, risposta strana)
         log.warning("Gemini non disponibile (%r): resto sulla strategia in codice", e)
+        diario["gemini_errore"] = repr(e)[:200]
         return base
+    diario["fonte"] = "gemini"
+    diario["gemini"] = p
     log.info("Gemini: %s", str(p.get("motivazione", ""))[:200])
     return strategia.applica_proposta(base, p)
 
@@ -48,22 +51,24 @@ async def con_gemini(obs: dict, base: dict) -> dict:
 async def decide(obs: dict) -> dict | None:
     match_id, tick = obs.get("match_id"), int(sicurezza.numero(obs.get("tick")))
     salva(match_id, f"tick_{tick:03d}.json", obs)
-    note: list[str] = []
+    diario: dict = {"fonte": "codice", "note": []}
     try:
         d = strategia.decide(obs)
         if USA_GEMINI:
-            d = await con_gemini(obs, d)
-        d = sicurezza.valida(d, obs, note)
-    except Exception:  # noqa: BLE001
+            d = await con_gemini(obs, d, diario)
+        d = sicurezza.valida(d, obs, diario["note"])
+    except Exception as e:  # noqa: BLE001
         log.exception("turno %s: strategia fallita, uso la riserva", tick)
+        diario.update(fonte="riserva", errore=repr(e)[:200])
         try:
             d = sicurezza.decisione_riserva(obs)
         except Exception:  # noqa: BLE001
             log.exception("turno %s: anche la riserva è fallita", tick)
             return None
-    if note:
-        log.info("turno %s, correzioni: %s", tick, "; ".join(note))
+    if diario["note"]:
+        log.info("turno %s, correzioni: %s", tick, "; ".join(diario["note"]))
     salva(match_id, f"decisione_{tick:03d}.json", d)
+    salva(match_id, f"diario_{tick:03d}.json", diario)
     return d
 
 

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>CER Arena · cruscotto</title>
+<style>
+:root {
+  color-scheme: light;
+  --pagina: #f9f9f9; --superficie: #ffffff; --testo: #191919; --testo2: #666666;
+  --griglia: #e7e7e7; --asse: #c2c2c2; --bordo: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --critico: #dc3c3d; --buono: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --pagina: #0b0b0b; --superficie: #191919; --testo: #efefef; --testo2: #9c9c9c;
+    --griglia: #303030; --asse: #474747; --bordo: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --critico: #dc3c3d; --buono: #53c556;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--pagina); color: var(--testo);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+  background: var(--superficie); border-bottom: 1px solid var(--bordo); position: sticky; top: 0; z-index: 2; }
+header b { font-size: 13px; }
+header .info { color: var(--testo2); }
+header label { margin-left: auto; color: var(--testo2); }
+select { font: inherit; }
+main { padding: 12px 14px; display: grid; gap: 12px; }
+.kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.card { background: var(--superficie); border: 1px solid var(--bordo); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.kpi .card .v { font-size: 20px; font-weight: 600; margin-top: 2px; }
+.kpi .card .t, h2 { color: var(--testo2); font-size: 12px; font-weight: 500; margin: 0; }
+.kpi .card .s { color: var(--testo2); font-size: 12px; }
+.kpi .card.allarme .v { color: var(--critico); }
+.testa { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.legenda { display: flex; gap: 12px; color: var(--testo2); font-size: 12px; margin-left: auto; }
+.legenda span::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px;
+  background: var(--c); margin-right: 5px; vertical-align: middle; }
+.grafico { position: relative; height: 220px; }
+.grafico svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.grafico text { fill: var(--testo2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--superficie); border: 1px solid var(--bordo);
+  border-radius: 6px; padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 1; }
+.tip .r { display: flex; gap: 8px; align-items: center; }
+.tip .r i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.tip .r b { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.vuoto { color: var(--testo2); padding: 30px 0; text-align: center; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--griglia); vertical-align: top; }
+th { color: var(--testo2); font-weight: 500; position: sticky; top: 0; background: var(--superficie); }
+td.n, th.n { text-align: right; }
+td.lungo { max-width: 320px; color: var(--testo2); }
+.diario { max-height: 360px; overflow: auto; }
+.badge { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--bordo); font-size: 11px; }
+.badge.gemini { color: var(--s1); } .badge.riserva { color: var(--critico); }
+@media (max-width: 900px) { .kpi { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <b>CER Arena · cruscotto</b>
+  <select id="manche"></select>
+  <span class="info" id="info"></span>
+  <label><input type="checkbox" id="auto" checked> aggiorna ogni 3 s</label>
+</header>
+<main>
+  <div class="kpi" id="kpi"></div>
+  <div class="card"><div class="testa"><h2>Cassa meno debito (€)</h2><div class="legenda" id="leg-cassa"></div></div><div class="grafico" id="g-cassa"></div></div>
+  <div class="card"><div class="testa"><h2>Diario dei turni</h2></div><div class="diario"><table id="diario"></table></div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "–" : v.toLocaleString("it-IT", { maximumFractionDigits: d, minimumFractionDigits: d });
+const NS = "http://www.w3.org/2000/svg";
+let dati = null, ultimo = "";
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(tag, testo, cls) { const e = document.createElement(tag); if (testo != null) e.textContent = testo; if (cls) e.className = cls; return e; }
+
+function legenda(id, serie) {
+  const l = $(id); l.replaceChildren();
+  if (serie.length < 2) return;
+  for (const s of serie) { const x = h("span", s.nome); x.style.setProperty("--c", css(s.colore)); l.appendChild(x); }
+}
+
+function scala(min, max, n = 4) {
+  if (min === max) { max = min + 1; }
+  const passo0 = (max - min) / n, p10 = Math.pow(10, Math.floor(Math.log10(passo0)));
+  const passo = [1, 2, 2.5, 5, 10].map(m => m * p10).find(p => p >= passo0);
+  const lo = Math.floor(min / passo) * passo, hi = Math.ceil(max / passo) * passo;
+  const tacche = []; for (let v = lo; v <= hi + passo / 2; v += passo) tacche.push(+v.toFixed(10));
+  return { lo, hi, tacche };
+}
+
+function tooltip(box, x, y, titolo, righe) {
+  let t = box.querySelector(".tip");
+  if (!t) { t = h("div", null, "tip"); box.appendChild(t); }
+  t.replaceChildren(h("div", titolo));
+  for (const r of righe) {
+    const d = h("div", null, "r"); const i = h("i"); i.style.setProperty("--c", css(r.colore));
+    d.append(i, h("span", r.nome), h("b", r.valore)); t.appendChild(d);
+  }
+  t.style.display = "block";
+  const w = t.offsetWidth, bw = box.clientWidth;
+  t.style.left = Math.min(Math.max(x + 12, 0), bw - w) + "px";
+  t.style.top = Math.max(y - 10, 0) + "px";
+}
+
+// tipo: "linee" | "barre" | "pila"
+function grafico(id, { etichette, serie, tipo = "linee", rif = [], cifre = 0, titoloX = i => etichette[i], areaMin = false }) {
+  const box = $(id); box.replaceChildren();
+  const vals = serie.flatMap(s => s.valori).filter(v => v != null && isFinite(v));
+  if (!etichette.length || !vals.length) { box.appendChild(h("div", "nessun dato", "vuoto")); return; }
+  const W = box.clientWidth, H = box.clientHeight, m = { l: 52, r: 10, t: 8, b: 20 };
+  let min = Math.min(0, ...vals, ...rif.map(r => r.valore)), max = Math.max(0, ...vals, ...rif.map(r => r.valore));
+  if (tipo === "pila") max = Math.max(max, ...etichette.map((_, i) => serie.reduce((a, s) => a + (s.valori[i] || 0), 0)));
+  const sc = scala(min, max), n = etichette.length;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+  const y = v => m.t + (H - m.t - m.b) * (1 - (v - sc.lo) / (sc.hi - sc.lo));
+  const banda = (W - m.l - m.r) / n;
+  const x = i => tipo === "linee" ? m.l + (n === 1 ? (W - m.l - m.r) / 2 : i * (W - m.l - m.r) / (n - 1)) : m.l + banda * (i + 0.5);
+  for (const v of sc.tacche) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css(v === 0 ? "--asse" : "--griglia") }, svg);
+    el("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = fmt(v, Math.max(0, -Math.floor(Math.log10(Math.abs(sc.tacche[1] - sc.tacche[0]) || 1))));
+  }
+  const passoX = Math.ceil(n / Math.max(1, Math.floor((W - m.l - m.r) / 60)));
+  for (let i = 0; i < n; i += passoX) el("text", { x: x(i), y: H - 4, "text-anchor": "middle" }, svg).textContent = etichette[i];
+  for (const r of rif) {
+    el("line", { x1: m.l, x2: W - m.r, y1: y(r.valore), y2: y(r.valore), stroke: css(r.colore), "stroke-dasharray": "4 3", "stroke-width": 1.5 }, svg);
+    el("text", { x: W - m.r, y: y(r.valore) - 4, "text-anchor": "end", style: `fill:${css(r.colore)}` }, svg).textContent = r.nome;
+  }
+  if (tipo === "linee") {
+    if (areaMin && serie.length >= 2) {
+      const pts = etichette.map((_, i) => [i, Math.min(serie[0].valori[i] ?? 0, serie[1].valori[i] ?? 0)]);
+      const d = "M" + pts.map(([i, v]) => `${x(i)},${y(v)}`).join("L") + `L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`;
+      el("path", { d, fill: css("--s3"), opacity: 0.18 }, svg);
+    }
+    for (const s of serie) {
+      let d = "", su = false;
+      s.valori.forEach((v, i) => { if (v == null || !isFinite(v)) { su = false; return; } d += (su ? "L" : "M") + `${x(i)},${y(v)}`; su = true; });
+      el("path", { d, fill: "none", stroke: css(s.colore), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+      if (n <= 30) s.valori.forEach((v, i) => v != null && isFinite(v) && el("circle", { cx: x(i), cy: y(v), r: 2.5, fill: css(s.colore) }, svg));
+    }
+  } else {
+    const gruppo = banda * 0.7, larg = tipo === "pila" ? gruppo : gruppo / serie.length;
+    etichette.forEach((_, i) => {
+      let base = 0;
+      serie.forEach((s, k) => {
+        const v = s.valori[i]; if (v == null || !isFinite(v) || v === 0) return;
+        const x0 = x(i) - gruppo / 2 + (tipo === "pila" ? 0 : k * larg);
+        const y0 = tipo === "pila" ? y(base + v) : y(Math.max(v, 0)), y1 = tipo === "pila" ? y(base) : y(Math.min(v, 0));
+        el("rect", { x: x0 + 1, y: y0, width: Math.max(larg - 2, 1), height: Math.max(y1 - y0 - (tipo === "pila" ? 2 : 0), 1),
+          rx: Math.min(3, larg / 4), fill: css(s.colore) }, svg);
+        base += v;
+      });
+    });
+  }
+  const croce = el("line", { y1: m.t, y2: H - m.b, stroke: css("--asse"), visibility: "hidden" }, svg);
+  const zona = el("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent" }, svg);
+  zona.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const i = tipo === "linee" ? Math.round((px - m.l) / ((W - m.l - m.r) / Math.max(n - 1, 1))) : Math.floor((px - m.l) / banda);
+    if (i < 0 || i >= n) return;
+    croce.setAttribute("x1", x(i)); croce.setAttribute("x2", x(i)); croce.setAttribute("visibility", "visible");
+    tooltip(box, x(i) * r.width / W, ev.clientY - r.top, titoloX(i),
+      serie.map(s => ({ nome: s.nome, colore: s.colore, valore: fmt(s.valori[i], cifre) })));
+  });
+  zona.addEventListener("mouseleave", () => { croce.setAttribute("visibility", "hidden"); const t = box.querySelector(".tip"); if (t) t.style.display = "none"; });
+}
+
+function kpi(titolo, valore, sotto, allarme) {
+  const c = h("div", null, "card" + (allarme ? " allarme" : ""));
+  c.append(h("div", titolo, "t"), h("div", valore, "v"), h("div", sotto || "\u00a0", "s"));
+  return c;
+}
+
+function ytdVal(t, ...chiavi) {
+  for (const k of chiavi) if (t.ytd[k] != null) return t.ytd[k];
+  const k = Object.keys(t.ytd).find(k => chiavi.some(c => k.includes(c)));
+  return k ? t.ytd[k] : null;
+}
+
+function disegna() {
+  if (!dati) return;
+  const T = dati.turni, u = T[T.length - 1];
+  $("info").textContent = u ? `${dati.kind || "manche"} · turno ${u.tick + 1}${dati.n_ticks ? " di " + dati.n_ticks : ""} · ${u.inizio}` : "nessun turno";
+  const k = $("kpi"); k.replaceChildren();
+  if (!u) { grafici([]); return; }
+  const netto = u.cassa - u.debito, margine = netto + u.fido;
+  const sociale = ytdVal(u, "sociale");
+  k.append(
+    kpi("Cassa meno debito", fmt(netto) + " €", `margine dal fido ${fmt(margine)} €`, margine < 1500),
+    kpi("Membri", fmt(u.membri), `+${u.entrati} entrati · ${u.usciti} usciti`),
+    kpi("Energia condivisa, turno prec.", fmt(u.condivisa_kwh) + " kWh",
+      u.immessa_kwh ? `${fmt(100 * u.condivisa_kwh / u.immessa_kwh)}% dell'immessa` : ""),
+    kpi("Fondo sociale versato", sociale == null ? "–" : fmt(sociale) + " €",
+      u.sociale_minimo_mancante > 0 ? `mancano ${fmt(u.sociale_minimo_mancante, 2)} € al minimo` : "minimo rispettato",
+      u.sociale_minimo_mancante > 0 && u.tick > 0),
+  );
+  grafici(T);
+  diario(T);
+}
+
+function grafici(T) {
+  const u = T[T.length - 1];
+  grafico("g-cassa", {
+    etichette: T.map(t => String(t.tick + 1)),
+    serie: [{ nome: "cassa − debito", colore: "--s1", valori: T.map(t => t.cassa - t.debito) }],
+    titoloX: i => `turno ${T[i].tick + 1} · ${T[i].inizio}`,
+    rif: u ? [{ nome: "limite fido", valore: -u.fido, colore: "--critico" }] : [],
+  });
+}
+
+function diario(T) {
+  const t = $("diario"); t.replaceChildren();
+  const tr = h("tr"); ["turno", "fonte", "cassa €", "membri", "condivisa kWh", "decisione", "note"]
+    .forEach((c, i) => tr.appendChild(h("th", c, [0, 2, 3, 4].includes(i) ? "n" : ""))); t.appendChild(tr);
+  for (const r of [...T].reverse()) {
+    const x = h("tr"), tdF = h("td");
+    tdF.appendChild(h("span", r.fonte, "badge " + r.fonte));
+    const decisione = `${r.dec_offerte} offerte (${fmt(r.dec_offerte_eur)} €) · sociale ${fmt(r.dec_sociale, 2)} €`;
+    const note = [...r.note, r.gemini, r.errore].filter(Boolean).join(" · ") || "–";
+    x.append(h("td", r.tick + 1, "n"), tdF, h("td", fmt(r.cassa - r.debito), "n"),
+      h("td", `${r.membri} (+${r.entrati}/−${r.usciti})`, "n"), h("td", fmt(r.condivisa_kwh), "n"),
+      h("td", decisione), h("td", note, "lungo"));
+    t.appendChild(x);
+  }
+}
+
+async function carica() {
+  try {
+    const lista = await (await fetch("/api/manche")).json();
+    const sel = $("manche"), prima = sel.value;
+    sel.replaceChildren(...lista.map(m => { const o = h("option", `${m.id} (${m.turni} turni)`); o.value = m.id; return o; }));
+    if (lista.some(m => m.id === prima)) sel.value = prima;
+    if (!sel.value) { dati = null; $("info").textContent = "nessuna registrazione: avvia agente.py"; return; }
+    const r = await fetch("/api/manche/" + encodeURIComponent(sel.value));
+    if (r.ok) { const txt = await r.text(); if (txt !== ultimo) { ultimo = txt; dati = JSON.parse(txt); disegna(); } }
+  } catch (e) { $("info").textContent = "cruscotto.py non risponde"; }
+}
+
+$("manche").addEventListener("change", carica);
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(disegna, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", disegna);
+setInterval(() => $("auto").checked && carica(), 3000);
+carica();
+</script>
+</body>
+</html>
