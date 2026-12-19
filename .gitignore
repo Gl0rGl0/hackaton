@@ -5,3 +5,6 @@ __pycache__/
 !.env.example
 *.bak
 *.bak.*
+misure_gemini.jsonl
+registrazioni/prova_sintetica/
+log/
