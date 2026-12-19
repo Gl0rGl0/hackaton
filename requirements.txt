@@ -2,3 +2,6 @@ websockets>=12
 httpx>=0.27
 google-adk>=2.17
 python-dotenv>=1.0
+# ADK 2.17 usa questo modulo di telemetria ma non lo installa
+opentelemetry-util-genai<1.4
+opentelemetry-api==1.45.2

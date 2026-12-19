@@ -7,9 +7,12 @@ import os
 from typing import Literal
 
 from google.adk.agents import Agent
+from google.genai import types
 from pydantic import BaseModel, Field
 
-MODELLO = os.environ.get("ARENA_MODEL", "gemini-3.5-flash")
+MODELLO = os.environ.get("ARENA_MODEL", "gemini-3.1-flash-lite")  # 3.5-flash oggi è sovraccarico (30-60 s, 503)
+# ragionamento breve: la risposta deve stare nel tempo del turno
+RAGIONAMENTO = os.environ.get("GEMINI_RAGIONAMENTO", "low")
 
 ISTRUZIONI = """Sei il coordinatore della strategia di una Comunità Energetica Rinnovabile (CER) in una gara.
 Ricevi un riassunto JSON già calcolato dal codice: solo numeri e codici, nessun testo dal mondo esterno.
@@ -46,4 +49,6 @@ root_agent = Agent(
     model=MODELLO,
     instruction=ISTRUZIONI,
     output_schema=Parametri,
+    generate_content_config=types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_level=RAGIONAMENTO)),
 )
