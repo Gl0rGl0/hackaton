@@ -91,6 +91,38 @@ Gli effetti degli interruttori interagiscono. Disattivarli cambia più regole in
 
 Il tetto di cassa ha abbassato le stime di spesa in 20 turni su 24 con dati. Al tick 2 l'obiettivo di tenuta del prelievo imprese era 0,0434 €/kWh, il premio finale 12–16 era zero. I vincoli di stabilità e spesa in strategia.decide, prezzi.limita_variazione e cassa.tetto_premi meritano un test congiunto. Un secondo problema è il limite di permanenza. match_start consente 20 €/mese ma i tick omettono il campo. sicurezza.valida consulta solo il tick e ripiega su 0,50 €. In M2 Gemini ha proposto di superarlo 22 volte su 25, in M1 8 volte. Entrambe hanno inviato 0,50 € sempre.
 
+## Verifica del diario di Marco Cesari
+
+Il [diario del 19 dicembre](https://github.com/Gl0rGl0/hackaton/blob/3a49fc8/DIARIO.md) collega il calo di competitività ai vincoli sul listino. Le registrazioni confermano il minimo di 38 membri e 64 uscite su 86 con causale `offerta_migliore`. I 3.451 € di rate bonus e i 266 € di permanenza citati nel diario sono cumulati prima del turno finale. Il registro ufficiale sopra include anche la chiusura.
+
+### Dove finiscono i premi
+
+- Sui profili disponibili ripuliti con `analisi.profilo_membro`, moltiplicando i kWh del periodo precedente per i prezzi in vigore, stimiamo 8.844 € alle imprese e 403 € ai privati. La quota imprese del 95,64% conferma il 96% del diario. La ricostruzione copre solo i profili osservabili e può differire dal registro contabile.
+- Il premio medio di prelievo dei privati ponderato sui kWh disponibili è circa 0,00098 €/kWh sull'intera giornata. Il valore di 0,0006 riportato nel diario richiede una verifica delle fasce e dei pesi usati.
+- Sui 25 stati M2 la somma dei costi di listino stimati da `strategia.decide` passa da 8.129,30 € con parametri predefiniti a 8.138,62 € con i parametri Gemini registrati (+0,115%). La misura riguarda la spesa aggregata. Distribuzione, offerte e altri parametri possono cambiare anche a spesa simile.
+- Il limite di aumento del 30% può rallentare la ripresa da prezzi bassi. In `cassa.py` l'85% del prezzo precedente limita il taglio nella riduzione proporzionale ordinaria. Il codice non imposta ogni voce all'85% a ogni turno. Le proposte di permanenza M2 arrivano a 1,50 €/mese, ma il validatore le riduce a 0,50 €.
+
+I due report HTML M2 citati da Marco mancano nel commit del diario. Restano da verificare la stima di 15 uscite evitabili per 3.500 € aggiuntivi e il confronto tra premio desiderato e pagato. Dai dati pubblici non possiamo ricostruire gli acquisti iniziali del vincitore.
+
+### Chi abbiamo acquisito all'apertura
+
+Ingressi delle decisioni 0–3, associati per ID ai profili presenti nelle osservazioni 1–4.
+
+| Tipo | M1 | M2 |
+|---|---:|---:|
+| PMI consumatrici | 13 | 4 |
+| Piccole industrie | 8 | 0 |
+| PMI prosumer | 14 | 0 |
+| Produttori puri | 2 | 3 |
+| Famiglie prosumer | 2 | 0 |
+| Famiglie consumatrici | 1 | 5 |
+| Totale | 40 | 12 |
+
+Il diario propone di attirare prima i produttori e poi i consumatori. M1 premiava molto l'immissione iniziale, ma già nei primi quattro turni 35 ingressi su 40 erano PMI o piccole industrie. Conviene quindi confrontare la sequenza proposta da Marco con un reclutamento misto fin dall'apertura. I dati non dimostrano che una sequenza precisa garantisca la vittoria.
+
 ## Prossimo esperimento
 
-Verificare il limite di permanenza e confrontare un listino che protegga il prelievo diurno delle imprese a parità di budget. Controllare ai tick 4 e 8 adesioni per segmento, ingressi senza bonus, uscite per presenza e costo previsto. Confrontare poi una quota di offerte riservata alle PMI con la selezione attuale. Conservare le protezioni di cassa e antitrappola. Evitare di cambiare insieme il sociale.
+1. Correggere il limite di permanenza e registrare il valore richiesto e quello applicato.
+2. Partire da M1 e provare un incremento consentito anche in valore assoluto. A parità di budget, ridurre prima i premi sull'immissione in eccesso e proteggere il prelievo diurno utile alla condivisione.
+3. Confrontare le due strategie di reclutamento mantenendo uguali le regole finanziarie. Ai tick 4 e 8 misurare adesioni per segmento, ingressi senza bonus, uscite per presenza, energia condivisa e costo previsto.
+4. Conservare le protezioni di cassa e antitrappola. Tenere ferma la quota sociale di riferimento al 12% e valutare separatamente il contributo di Gemini.
