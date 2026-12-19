@@ -332,7 +332,10 @@ def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict 
     gia = {m["id"] for m in a.membri}
 
     voci, dettagli, uso, scartati = [], {}, {}, {"bloccati": 0, "altre_cer": 0, "senza_valore": 0}
+    trappole = __import__("sicurezza").candidati_trappola(obs) if _cfg(ctx).USA_ANTITRAPPOLA else set()
     for c in candidati_puliti(obs):
+        if c["id"] in trappole:
+            continue
         if c["id"] in gia:
             continue
         libero = _data(c["libero_dal"])
