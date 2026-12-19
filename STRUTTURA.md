@@ -1,7 +1,12 @@
 # Struttura del progetto
 
-L'agente di gara è il pacchetto `cer/`. Nella cartella principale restano solo i punti d'ingresso e i file
-della regia (`README.md`, `arena_client.py`, `esempio_base.py`, `esempio_adk.py`, da non modificare).
+L'agente di gara è il pacchetto `cer/`. Nella cartella principale restano solo:
+
+- `agente.py` e `prova_locale.py`, i due punti d'ingresso (gara e replay), che si lanciano dalla radice;
+- `arena_client.py`, il client della regia, intatto: lo importano `agente.py` e gli esempi;
+- `README.md` (regolamento della regia), `STRUTTURA.md`, `requirements.txt`, `.env.example`.
+
+Gli esempi della regia sono in `strumenti/esempi/`, i test in `tests/`, i dati e le analisi in `dati/`.
 
 ## Avvio (comandi invariati)
 
@@ -71,8 +76,8 @@ riserva (nessuna spesa, solo il minimo sociale). Il turno non si perde mai.
 | **Gemini** | |
 | `cer/gemini/agente_adk.py` | Agente ADK e istruzioni (Gemini sceglie solo parametri) |
 | `cer/gemini/cadenza.py`, `consulta.py`, `gara.py` | Quando chiamare, riassunto senza testo libero, gara fra modelli |
-| `gestore_cer/` | Solo la cartella che `adk web` si aspetta: rimanda a `cer/gemini/agente_adk.py` |
 | `strumenti/` | Cruscotto, misure di Gemini, verifica di equivalenza |
+| `strumenti/esempi/` | Esempi della regia (`esempio_base.py`, `esempio_adk.py`), solo spostati |
 
 ## Cambiare strategia: le politiche
 

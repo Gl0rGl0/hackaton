@@ -9,7 +9,7 @@ Uso:
     pip install websockets httpx
     export ARENA_URL=http://arena.local        # o l'indirizzo che ti da' la regia
     export ARENA_TOKEN=cer_xxxxxxxx_...        # lo trovi nel portale del team
-    python esempio_base.py
+    python strumenti/esempi/esempio_base.py
 
 Poi partire da qui: pulisci i dati dei membri, guarda i listini delle altre CER, usa le previsioni.
 """
@@ -18,7 +18,11 @@ from __future__ import annotations
 import logging
 import os
 
-from arena_client import ArenaClient
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # arena_client sta nella radice del repo
+from arena_client import ArenaClient  # noqa: E402
 
 CATEGORIE = ("non_impresa", "impresa")
 

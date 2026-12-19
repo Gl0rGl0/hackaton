@@ -3,7 +3,7 @@
     pip install websockets httpx google-adk
     export GOOGLE_API_KEY=...           # oppure le credenziali Vertex AI che ti fornira' la regia
     export ARENA_URL=http://arena.local ARENA_TOKEN=cer_xxxxxxxx_...
-    python esempio_adk.py
+    python strumenti/esempi/esempio_adk.py
 
 Tre regole d'oro quando metti un LLM in questo ciclo:
   1. TEMPO. Hai un tempo limite per turno: dai al modello un'osservazione RIASSUNTA (non i dati grezzi) e un timeout.
@@ -24,7 +24,11 @@ import math
 import os
 import re
 
-from arena_client import ArenaClient
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # arena_client sta nella radice del repo
+from arena_client import ArenaClient  # noqa: E402
 from esempio_base import decide as decisione_base
 
 APP = "cer_arena"

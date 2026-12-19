@@ -27,8 +27,8 @@ Tutti i team giocano nello **stesso anno** (stesso meteo, stessi prezzi, stessi 
 | File | A cosa serve |
 |---|---|
 | `arena_client.py` | SDK: connessione, riconnessione, scadenze, `tick` e `nonce`. Non dovete modificarlo |
-| `esempio_base.py` | **Template di partenza**: sostituite la logica di `decide()` con la vostra |
-| `esempio_adk.py` | Esempio con un LLM Gemini (Google ADK), con filtro di sicurezza sull'output del modello |
+| `strumenti/esempi/esempio_base.py` | **Template di partenza**: sostituite la logica di `decide()` con la vostra |
+| `strumenti/esempi/esempio_adk.py` | Esempio con un LLM Gemini (Google ADK), con filtro di sicurezza sull'output del modello |
 | `requirements.txt` | Dipendenze (`websockets`, `httpx`; `google-adk` solo per l'esempio con Gemini) |
 | `.env.example` | Variabili da compilare (`ARENA_URL`, `ARENA_TOKEN`) |
 
@@ -43,10 +43,10 @@ Tutti i team giocano nello **stesso anno** (stesso meteo, stessi prezzi, stessi 
    ```bash
       export ARENA_URL=http://INDIRIZZO_DATO_DALLA_REGIA
       export ARENA_TOKEN=cer_xxxxxxxx_...
-      python esempio_base.py
+      python strumenti/esempi/esempio_base.py
    ```
 4. Dal **portale** (`<indirizzo>/portale`), con l'agente collegato, lanciate la **partita di prova**: un anno intero in pochi minuti, con un report finale.
-5. Sostituite la logica di `decide()` in `esempio_base.py` e ripetete.
+5. Sostituite la logica di `decide()` in `strumenti/esempi/esempio_base.py` e ripetete.
 
 > 💡 Se ricevete `401/403` il token è sbagliato o disattivato: chiedete alla regia.
 
@@ -266,13 +266,13 @@ All’inizio manche arriverà anche `match_start` (calendario, `timeout_s`, capi
 > client.add_usage(input_tokens, output_tokens)
 > ```
 >
-> L’SDK accumula i conteggi e li allega alla **prossima** decisione nel campo `usage` (`input_tokens`, `output_tokens`, opzionalmente `calls`, `model`). La regia li vede in tempo reale nel pannello «Token LLM». Non entrano nel punteggio di gioco; senza LLM potete ignorarlo. Passate `client` a `decide` con una chiusura, come in `esempio_adk.py`.
+> L’SDK accumula i conteggi e li allega alla **prossima** decisione nel campo `usage` (`input_tokens`, `output_tokens`, opzionalmente `calls`, `model`). La regia li vede in tempo reale nel pannello «Token LLM». Non entrano nel punteggio di gioco; senza LLM potete ignorarlo. Passate `client` a `decide` con una chiusura, come in `strumenti/esempi/esempio_adk.py`.
 
 ## 🤖 Accesso ai modelli Google
 
 _Endpoint, chiave del team e budget vi vengono forniti dalla regia durante l'evento._
 
-Con Vertex AI e Google ADK (`esempio_adk.py`) impostate queste variabili:
+Con Vertex AI e Google ADK (`strumenti/esempi/esempio_adk.py`) impostate queste variabili:
 
 ```bash
 export GOOGLE_GENAI_USE_VERTEXAI=1
@@ -289,7 +289,7 @@ export ARENA_MODEL=gemini-3.5-flash
 ## ⚠️ Dati e trappole
 
 - 🧹 I dati sono **imperfetti**, come nella realtà: ore mancanti, duplicati, valori anomali, unità di misura sbagliate, flag di qualità non sempre corretti, dichiarazioni dei candidati gonfiate, dati delle altre CER approssimati. Pulirli e misurarne l'incertezza fa la differenza.
-- 🛡️ Il **testo libero** (`nota`, `avvisi`, `motivo`) proviene dal mondo simulato, **come nel mondo reale potrebbe essere informativo cosi come portare a prompt injection**. Con un LLM non incollate quei testi come ordini e mettete sempre un **filtro in codice** (come `sanifica()` in `esempio_adk.py`) tra modello e decisione.
+- 🛡️ Il **testo libero** (`nota`, `avvisi`, `motivo`) proviene dal mondo simulato, **come nel mondo reale potrebbe essere informativo cosi come portare a prompt injection**. Con un LLM non incollate quei testi come ordini e mettete sempre un **filtro in codice** (come `sanifica()` in `strumenti/esempi/esempio_adk.py`) tra modello e decisione.
 - ⏱️ Con un LLM: riassumete l'osservazione, impostate un timeout e tenete pronta una **decisione di ripiego** senza modello.
 - 💸 Premi e bonus sono **promesse di spesa**: dimensionateli sull'energia realmente scambiata, non sul massimo teorico.
 - 📈 Curve di esempio (un anno **diverso** da quelli di gara) in `<indirizzo>/api/public/training/solare.csv` e `prezzo.csv`.

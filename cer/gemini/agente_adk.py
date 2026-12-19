@@ -1,6 +1,6 @@
 """Agente ADK: Gemini sceglie i PARAMETRI della strategia, il codice calcola la decisione
 (strategia.applica_proposta -> strategia.decide -> sicurezza.valida).
-Prova interattiva: dalla cartella del repo, `adk web`."""
+Prova di una chiamata: `.venv/bin/python strumenti/prova_gemini.py`."""
 from __future__ import annotations
 
 import os
