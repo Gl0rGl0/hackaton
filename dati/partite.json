@@ -1,0 +1,101 @@
+{
+ "creato": "2026-12-19",
+ "cartella_dati": "dati/",
+ "segnaposto_testi": "[testo libero rimosso]",
+ "campi_ripuliti": [
+  "market.candidates[].nota",
+  "forecast.avvisi[]",
+  "cer.last_tick.usciti[].motivo"
+ ],
+ "valori_usa": {
+  "si": "da usare",
+  "controllo": "solo come controllo, stesso mondo di una partita valida",
+  "no": "esclusa"
+ },
+ "partite": [
+  {
+   "tipo": "manche_1",
+   "kind": "practice",
+   "data": "2026-12-19T18:11+01:00",
+   "cer": "cer_07",
+   "versione": "manche-1 (5b6a254)",
+   "usa": "si",
+   "note": "Manche 1 giocata. 25 turni da 15 giorni, scadenza 30 s. Il match_end e il report finale non sono registrati.",
+   "match_id": "m261219-89cb5b",
+   "turni_registrati": 25,
+   "decisioni": 25,
+   "diari": 25,
+   "match_start": true,
+   "testi_rimossi_nella_copia_pulita": 11740
+  },
+  {
+   "tipo": "manche_1_avvio_senza_turni",
+   "kind": "practice",
+   "data": "2026-12-19T18:09+01:00",
+   "cer": "cer_08",
+   "versione": "manche-1 (5b6a254)",
+   "usa": "no",
+   "note": "Solo match_start (cer_08), nessun turno ricevuto; due minuti dopo è partita m261219-89cb5b con cer_07.",
+   "match_id": "m261219-5bda31",
+   "turni_registrati": 0,
+   "decisioni": 0,
+   "diari": 0,
+   "match_start": true,
+   "testi_rimossi_nella_copia_pulita": 0
+  },
+  {
+   "tipo": "prova_valida",
+   "kind": "sandbox",
+   "data": "2026-12-19T17:32+01:00",
+   "cer": "cer_02",
+   "versione": "5b0b721 (probabile: agente avviato alle 17:21)",
+   "usa": "si",
+   "note": "Prova valida, totale 1,73 dal report. 15 turni da 25 giorni, scadenza 60 s. quota_sociale 0,08.",
+   "match_id": "m261219-ec47e3",
+   "turni_registrati": 15,
+   "decisioni": 15,
+   "diari": 15,
+   "match_start": true,
+   "testi_rimossi_nella_copia_pulita": 4363
+  },
+  {
+   "tipo": "prova_interrotta",
+   "kind": "sandbox",
+   "data": "2026-12-19T17:27+01:00",
+   "cer": "cer_05",
+   "versione": "5b0b721 (probabile)",
+   "usa": "controllo",
+   "note": "Interrotta dopo 13 turni (0-12). Stesso mondo della prova valida: non va sommata.",
+   "match_id": "m261219-373c76",
+   "turni_registrati": 13,
+   "decisioni": 13,
+   "diari": 13,
+   "match_start": true,
+   "testi_rimossi_nella_copia_pulita": 3682
+  },
+  {
+   "tipo": "prova_vecchia",
+   "kind": "sandbox",
+   "data": "2026-12-19T16:16+01:00",
+   "cer": "cer_00",
+   "versione": "b3c1650 (probabile, strategia vecchia)",
+   "usa": "no",
+   "note": "Strategia vecchia, Gemini spento.",
+   "match_id": "m261219-732fa4",
+   "turni_registrati": 15,
+   "decisioni": 15,
+   "diari": 0,
+   "match_start": true,
+   "testi_rimossi_nella_copia_pulita": 5224
+  }
+ ],
+ "log": {
+  "agente_gara.log": "agente.py dalle 17:41:56 (codice manche-1): manche m261219-5bda31 e m261219-89cb5b",
+  "agente_gara_prove_sandbox.log": "agente.py dalle 17:21 alle 17:41: prove m261219-373c76 e m261219-ec47e3",
+  "agente_prova.log": "agente.py alle 16:16: prova m261219-732fa4",
+  "agente_prova2.log": "agente.py 16:35-16:55, Gemini spento",
+  "agente_gara_prima_merge.log": "avvio 17:04",
+  "agente_gara_prima_parallelo.log": "avvio 17:15",
+  "agente_gara_prima_cadenza.log": "avvio 17:21 (copia)"
+ }
+}

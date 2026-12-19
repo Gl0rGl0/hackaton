@@ -1,4 +1,7 @@
 __pycache__/
 .venv/
 .env
-registrazioni/
+.env.*
+!.env.example
+*.bak
+*.bak.*
