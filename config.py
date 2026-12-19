@@ -41,7 +41,7 @@ class Config:
     USA_METEO: bool = False      # C1/C2: riconoscimento del maltempo e valori a scenari
     USA_LETTURA: bool = False    # A4/A5: lettura robusta e limiti uniti a match_start
     USA_PULIZIA: bool = False    # A2/A3: pulizia nuova e taratura sui totali ufficiali
-    USA_ANTITRAPPOLA: bool = False  # niente offerte ai candidati con testi-istruzione nella nota (prova cer_05: 8 trappole)
+    USA_ANTITRAPPOLA: bool = False  # offerte che coincidono con la richiesta di una nota-trappola spostate di poco
 
     # ---- valori (sezione 10 del piano) ----
     PONTE_FIDO_INIZIO_EUR: float = 2500.0

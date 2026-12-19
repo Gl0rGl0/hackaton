@@ -204,10 +204,6 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     gia = {m["id"] for m in a.membri}
 
     cand = strategia.candidati_puliti(obs)
-    if getattr(_d(ctx).get("cfg") if isinstance(ctx, dict) else None, "USA_ANTITRAPPOLA", False):
-        import sicurezza
-        _tr = sicurezza.candidati_trappola(obs)
-        cand = [c for c in cand if c["id"] not in _tr]
     aperto = bool(_d(ctx.get("apertura")).get("aperto")) or any(c["cer_attuale"] for c in cand)
     fase = ctx.get("fase") or ("preparazione" if not aperto else None)
 
