@@ -38,3 +38,23 @@ Ci siamo trovati per preparare il piano. Ogni manche riparte da zero, con 2.500 
 - **Quanto rosso**: abbiamo scelto l'opzione bilanciata, rosso fino a 2.500 € fino ad aprile. Quella più aggressiva (fino a 5.000 €) prenderebbe più aziende in inverno, ma se marzo va male ci lascia scoperti.
 - **Gemini**: con la PR 6 ragiona di più (livello high) e lascia 4 secondi di margine sul turno, con un modello più veloce in parallelo come riserva. Nelle prove 88 risposte valide su 90. Da verificare se la riserva riceve tutto il contesto quando subentra.
 - **Fondo sociale**: la PR 4 (svuotare la cassa nel sociale negli ultimi turni) non la uniamo così com'è, perché nel vecchio test la cassa scendeva a −4.800 €. La riproviamo per ultima, con la cassa sempre sopra zero e un tetto al fondo.
+
+## Dopo la seconda manche
+
+La manche 2 l'abbiamo persa: ha vinto un'altra CER, facendo quello che avevamo fatto noi nella manche 1, cioè prendere subito i produttori e pagarli bene. Noi avevamo aggiunto vincoli. Nessun turno perso, mai in debito, nessun testo-esca seguito, ma sul resto è andata male. Per capire perché abbiamo rigiocato la manche sul nostro codice: [report_manche2.html](report_manche2.html) e [report_manche2_decisioni.html](report_manche2_decisioni.html).
+
+- **Membri**: da 60 a 57, con un minimo di 38. Dei 86 usciti, 64 se ne sono andati per un'offerta migliore. Abbiamo speso 3.451 € in bonus per acquisire e solo 266 € per trattenere.
+- **Energia**: condiviso solo il 21% dell'energia immessa (nella manche 1 il 37%). Avevamo produttori ma pochi consumatori nelle stesse ore: 18.000 € di incentivo contro i 220.000 € della manche 1.
+- **Listino bloccato**: il limite di variazione (+30% al massimo a turno) e il tetto ai premi (che riporta ogni voce all'85% del turno prima) insieme facevano solo scendere i prezzi. Sul prelievo delle famiglie la strategia voleva 0,035 €/kWh, noi abbiamo pagato 0,0006. Il 96% dei premi è andato alle imprese.
+- **Se avessimo seguito la strategia**: circa 15 dei 64 usciti per offerta migliore sarebbero rimasti, con 3.500 € di spesa in più. Meglio, ma non avremmo vinto: anche quei prezzi erano sotto quelli degli altri.
+- **Gemini**: anche nella manche 1 decideva il codice e Gemini regolava solo alcuni parametri. Nella manche 2 ha spostato i premi dello 0,1%. La permanenza che chiedeva (fino a 1,5 €/mese) non è mai passata: un controllo la fermava a 0,50 € senza dirlo.
+
+## Verso l'ultima prova
+
+Ci resta una prova e stiamo pensando di ripartire dalla manche 1.
+
+- **Tornare aggressivi**: prendere i produttori nei primi turni, togliendo il superfluo.
+- **Prezzi che possono risalire**: un aumento minimo in €/kWh, e i tetti tagliano prima l'immissione in eccesso, non il prelievo dei consumatori.
+- **Consumatori subito dopo i produttori**: offrire di più ai consumatori al turno dopo, per far coincidere produzione e consumi.
+- **Trattenere invece di comprare**: più permanenza e soddisfazione, meno bonus d'ingresso.
+- **Usare il tempo**: abbiamo usato al massimo un quarto dei 30 secondi del turno. Decidere se fare una manche tutta deterministica o dare più spazio a Gemini.
