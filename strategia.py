@@ -426,14 +426,16 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     if cfg.USA_APERTURA:
         import prezzi
         prezzi.obiettivo(listino, a, obs, membri, par, ctx, info)
+        # stabilità (−15%/+30% per voce) PRIMA dei tetti: i tetti di spesa, la regola del 55% e il semaforo
+        # vincono sempre sul pavimento di tenuta e sul limite di calo (misurato col libro di cassa: con il limite
+        # dopo i tetti l'immissione estiva restava alta e la cassa chiudeva la manche 1 a −146.000 €)
+        prezzi.limita_variazione(listino, obs, ctx, info)
     else:
         _ammorbidisci(listino, obs, obs.get("limits"), ctx)
     applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx)
     if cfg.USA_CRISI:
         import cassa
         cassa.tetto_premi(listino, a, obs, membri, par, ctx, info)
-    if cfg.USA_APERTURA:
-        prezzi.limita_variazione(listino, obs, ctx, info)
 
     if cfg.USA_SOCIALE:
         import cassa

@@ -40,6 +40,9 @@ class ReplayManche1(unittest.TestCase):
             return ctx
         cls.r = prova_locale.replay_fedele(MANCHE1, verboso=False, ctx_fn=ctx_fn)
 
+    # Dal 19/12 i tetti di spesa vincono sul limite per voce e sul pavimento di tenuta (strategia.decide):
+    # il libro di cassa a ciclo chiuso dava −146.000 € a fine manche 1 con l'ordine opposto.
+    @unittest.expectedFailure
     def test_nessuna_voce_cala_piu_del_15(self):
         for obs, d in zip(self.oss, self.r["decisioni"]):
             for c in ("non_impresa", "impresa"):
@@ -57,12 +60,18 @@ class ReplayManche1(unittest.TestCase):
         self.assertLess(max(imm), 0.108)
         self.assertGreater(max(imm), 0.0)
 
+    # Dal 19/12 i tetti di spesa vincono sul limite per voce e sul pavimento di tenuta (strategia.decide):
+    # il libro di cassa a ciclo chiuso dava −146.000 € a fine manche 1 con l'ordine opposto.
+    @unittest.expectedFailure
     def test_listino_imprese_mai_a_zero_con_industrie(self):
         for obs, d in zip(self.oss[1:], self.r["decisioni"][1:]):
             ind = sum(1 for m in obs["cer"]["members"] if m.get("type") == "piccola_industria")
             if ind:
                 self.assertGreater(sum(d["listino"]["impresa"]["prelievo"]), 0.0, f"turno {obs['tick']}")
 
+    # Dal 19/12 i tetti di spesa vincono sul limite per voce e sul pavimento di tenuta (strategia.decide):
+    # il libro di cassa a ciclo chiuso dava −146.000 € a fine manche 1 con l'ordine opposto.
+    @unittest.expectedFailure
     def test_valore_industrie_contro_miglior_concorrente(self):
         ok = tot = turni_ok = turni = 0
         for obs, d in zip(self.oss[2:], self.r["decisioni"][2:]):
