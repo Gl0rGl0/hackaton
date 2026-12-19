@@ -30,11 +30,6 @@ GIORNO_RISERVA = (2, 3)
 _stato_locale: dict = {}
 
 
-def _cfg(ctx) -> config.Config:
-    c = _d(ctx).get("cfg")
-    return c if isinstance(c, config.Config) else config.Config()
-
-
 def _stato(ctx) -> dict:
     s = _d(ctx).get("stato")
     return s if isinstance(s, dict) else _stato_locale
@@ -278,7 +273,7 @@ def obiettivo(listino: dict, a, obs: dict, membri: list, par: dict, ctx: dict, i
     """Prima dei tetti: partenza sostenibile (C5) fino all'apertura, poi tenuta imprese (C6) e retention (C7)."""
     ic = info.setdefault("C", {})
     try:
-        cfg = _cfg(ctx)
+        cfg = config.da_contesto(ctx)
         ap = aperto(obs, ctx)
         liv = _semaforo(ctx)
         ic.update({"aperto": ap, "semaforo": liv})
@@ -300,7 +295,7 @@ def limita_variazione(listino: dict, obs: dict, ctx: dict, info: dict) -> None:
     """Dopo i tetti: ogni voce fra −CALO_MAX_VOCE e +AUMENTO_MAX_VOCE del listino attuale (C3)."""
     ic = info.setdefault("C", {})
     try:
-        cfg = _cfg(ctx)
+        cfg = config.da_contesto(ctx)
         st = _stato(ctx)
         tick = _tick(obs)
         hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
@@ -344,7 +339,7 @@ def marginali_listino(a, membri: list, ctx: dict):
     """Valori marginali per il listino: scenari meteo (USA_METEO) e media mobile su 2 turni (USA_APERTURA).
     Ritorna una copia di `a` con m_imm/m_pre cambiati (l'originale resta intatto per offerte e tetti)."""
     try:
-        cfg = _cfg(ctx)
+        cfg = config.da_contesto(ctx)
         m_imm, m_pre = list(a.m_imm), list(a.m_pre)
         if cfg.USA_METEO:
             from cer.osservazione import meteo

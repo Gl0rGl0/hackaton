@@ -62,11 +62,6 @@ def _iso(d: date | None) -> str | None:
     return d.isoformat() if d else None
 
 
-def _cfg(ctx) -> config.Config:
-    c = _d(ctx).get("cfg")
-    return c if isinstance(c, config.Config) else config.C
-
-
 def _tick(obs: dict, default: int = -1) -> int:
     t = numero(_d(obs).get("tick"), lo=-1, hi=1e6, default=default)
     return int(t)
@@ -711,7 +706,7 @@ def aggiorna(obs: dict, ctx: dict) -> None:
     """Aggiorna storia e registro con l'osservazione e scrive in ctx: storia, registro, fase, apertura, segnali."""
     if not isinstance(ctx, dict):
         return
-    cfg = _cfg(ctx)
+    cfg = config.da_contesto(ctx, config.C)
     if not cfg.USA_STORIA:
         return
     try:
@@ -742,7 +737,7 @@ def registra_decisione(obs: dict, decisione: dict, ctx: dict) -> None:
     """Ricorda la decisione inviata (offerte con bonus, tipo, CER d'origine e vantaggio di listino; listino,
     permanenza, sociale, campagne) per misurarne l'esito al turno dopo. Se ctx["previsione_offerte"] è un dict
     id -> probabilità di accettazione, la previsione viene salvata con l'offerta e alimenta S5."""
-    if not isinstance(ctx, dict) or not _cfg(ctx).USA_STORIA:
+    if not isinstance(ctx, dict) or not config.da_contesto(ctx, config.C).USA_STORIA:
         return
     try:
         st = _d(ctx.get("stato")).get("E_storia")
@@ -770,7 +765,7 @@ def mercato_aperto(obs: dict, ctx: dict) -> bool:
         if _candidati_altre_cer(obs):
             return True
         inizio = data(obs.get("tick_start"))
-        dv = _data_vincolo(obs, _match_start(ctx), _cfg(ctx))
+        dv = _data_vincolo(obs, _match_start(ctx), config.da_contesto(ctx, config.C))
         return bool(inizio and dv and inizio >= dv)
     except Exception:  # noqa: BLE001
         log.exception("storia: mercato_aperto fallito")
@@ -781,7 +776,7 @@ def fase_da_calendario(obs: dict, ctx: dict) -> str | None:
     """Stima della fase senza storia: finale negli ultimi max(2, round(TURNI_FINALI_FRAZIONE × n_ticks)) turni,
     preparazione prima dell'apertura del mercato, altrimenti None (la decide la storia)."""
     try:
-        obs, cfg = _d(obs), _cfg(ctx)
+        obs, cfg = _d(obs), config.da_contesto(ctx, config.C)
         tick, n = _tick(obs), _n_ticks(obs, _match_start(ctx))
         if n and tick >= 0 and tick >= n - _turni_finali(n, cfg):
             return "finale"
