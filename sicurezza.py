@@ -7,6 +7,7 @@ CATEGORIE = ("non_impresa", "impresa")
 FASCE = 6
 RISERVA_CASSA_EUR = 1500.0  # non usiamo mai l'ultimo pezzo di fido
 MARGINE_SOCIALE = 1.05
+PERMANENZA_MAX_SE_MANCA = 0.5
 
 
 def _d(x) -> dict:
@@ -73,7 +74,9 @@ def valida(d: dict, obs: dict, note: list[str] | None = None) -> dict:
     d = _d(d)
 
     listino_max = numero(limite(obs, "listino_max_eur_kwh", 0.0))
-    perm_max = numero(limite(obs, "permanenza_max_eur_mese", 0.0))
+    # nelle osservazioni della prova questo limite mancava (c'era solo in match_start, 20 €/mese):
+    # in sua assenza si ammette solo un valore piccolo, già usato dai bot (0,40)
+    perm_max = numero(limite(obs, "permanenza_max_eur_mese", PERMANENZA_MAX_SE_MANCA))
     perm = _d(d.get("permanenza"))
     out = {
         "listino": _listino(d.get("listino"), listino_max),
