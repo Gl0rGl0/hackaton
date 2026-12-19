@@ -55,6 +55,12 @@ def testo(x, n=80) -> str:
     return s.replace("|", "/").replace("\n", " ")[:n]
 
 
+def cassa(cer: dict) -> float:
+    """In debito l'arena mette la cassa negativa e lo stesso importo in debt_cents: si conta una volta sola."""
+    c, d = numero(cer.get("cash_cents"), -1e12) / 100, numero(cer.get("debt_cents")) / 100
+    return c - d if d > 0 and abs(c + d) > 0.01 else c
+
+
 def premio_giorno(listino: dict) -> float:
     v = _l(_d(_d(listino).get("non_impresa")).get("prelievo"))
     return statistics.fmean(numero(v[f]) for f in GIORNO) if len(v) == 6 else 0.0
@@ -86,7 +92,7 @@ def carica(cartella: Path) -> tuple[dict, list[dict]]:
         membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
         turni.append({
             "tick": int(numero(obs.get("tick"))), "data": str(obs.get("tick_start") or "")[:10],
-            "cassa": (numero(cer.get("cash_cents"), -1e12) - numero(cer.get("debt_cents"))) / 100,
+            "cassa": cassa(cer),
             "fido": numero(_d(obs.get("limits")).get("fido_eur"), default=7500),
             "membri": len(membri), "ids_membri": {m.get("id") for m in membri if isinstance(m.get("id"), str)},
             "tipi": Counter(str(m.get("type")) for m in membri),
@@ -170,7 +176,7 @@ def scrivi(cartella: Path, ms: dict, turni: list[dict]) -> str:
     entrati = sum(len(r["entrati"]) for r in turni)
     righe += ["## Sintesi", "",
               "| | Inizio | Fine (ultimo turno registrato) |", "|---|---|---|",
-              f"| Cassa − debito | {eur(a['cassa'])} € | {eur(z['cassa'])} € |",
+              f"| Cassa | {eur(a['cassa'])} € | {eur(z['cassa'])} € |",
               f"| Membri | {a['membri']} | {z['membri']} |",
               f"| Incentivo da inizio anno | {eur(a['inc_ytd'])} € | {eur(z['inc_ytd'])} € |",
               f"| Energia condivisa da inizio anno | {eur(a['cond_ytd'])} kWh | {eur(z['cond_ytd'])} kWh |",
