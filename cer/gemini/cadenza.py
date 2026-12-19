@@ -3,7 +3,7 @@ i suoi parametri al primo turno, ogni LLM_OGNI turni e quando succede qualcosa c
 legge male. Tra una chiamata e l'altra si riusano i parametri dell'ultima risposta.
 
 Variabili (.env, tutte facoltative):
-    LLM_OGNI=3               turni fra una chiamata programmata e la successiva
+    LLM_OGNI=1               turni fra una chiamata programmata e la successiva (1 = ogni turno)
     LLM_USCITI=4             membri usciti nell'ultimo turno che fanno scattare la chiamata
     LLM_USCITI_QUOTA=0.08    ...oppure questa quota dei membri
     LLM_CASSA_EUR=1500       budget disponibile (cassa + fido - riserva) sotto cui chiamare
@@ -74,7 +74,7 @@ def motivo_chiamata(obs: dict) -> str | None:
         return "primo turno"
     if n and tick >= n - int(_env("LLM_ULTIMI", 2)):
         return "ultimi turni"
-    if tick - ultimo >= int(_env("LLM_OGNI", 3)):
+    if tick - ultimo >= int(_env("LLM_OGNI", 1)):
         return "cadenza"
     usciti = len(_l(_d(cer.get("last_tick")).get("usciti")))
     membri = len(_l(cer.get("members")))

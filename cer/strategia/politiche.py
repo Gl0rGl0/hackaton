@@ -138,8 +138,35 @@ MANCHE_1 = Politiche(
 )
 
 
+def _tetti_con_pavimento(listino, a, obs, membri, par, perm_costo, info, ctx) -> None:
+    from cer.strategia import condivisione
+    condivisione.tetti_con_pavimento(listino, a, obs, membri, par, perm_costo, info, ctx)
+
+
+def _budget_con_priorita(obs, a, par, membri, listino, soc, perm_costo, ctx) -> float:
+    from cer.strategia import condivisione
+    return condivisione.budget_con_priorita(obs, a, par, membri, listino, soc, perm_costo, ctx)
+
+
+# Strategia "condivisione" (USA_CONDIVISIONE): base della manche 1 (listino sul valore marginale, niente tetto
+# sull'acconto, offerte a zaino sull'energia condivisa) + pavimento di mercato + priorità crescita/mantenimento/
+# sopravvivenza. Vedi cer/strategia/condivisione.py.
+CONDIVISIONE = Politiche(
+    stabilita_listino=listino_ammorbidito,
+    tetti_spesa=_tetti_con_pavimento,
+    tetto_premi=nessun_tetto_premi,
+    sociale=sociale_a_rate,
+    budget_offerte=_budget_con_priorita,
+    offerte=offerte_a_zaino,
+    campagne=nessuna_campagna,
+    nome="condivisione",
+)
+
+
 def politiche_da_config(cfg: config.Config) -> Politiche:
-    """Le politiche scelte dagli interruttori USA_* (tutti spenti = MANCHE_1)."""
+    """Le politiche scelte dagli interruttori USA_* (tutti spenti = MANCHE_1; USA_CONDIVISIONE = CONDIVISIONE)."""
+    if getattr(cfg, "USA_CONDIVISIONE", False):
+        return CONDIVISIONE
     return Politiche(
         stabilita_listino=listino_tenuta_e_limiti if cfg.USA_APERTURA else listino_ammorbidito,
         tetti_spesa=tetti_quota_incentivo,

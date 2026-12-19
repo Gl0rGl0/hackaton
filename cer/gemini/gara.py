@@ -81,7 +81,7 @@ def _env_f(nome: str, default: float) -> float:
 
 
 def finestra_s() -> float:
-    return max(0.5, _env_f("GEMINI_FINESTRA_S", 4.0))
+    return max(0.5, _env_f("GEMINI_FINESTRA_S", 15.0))
 
 
 def adattivo() -> bool:
@@ -184,7 +184,8 @@ async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None 
     finestra = min(finestra_s(), timeout_s)
     chiamate = piano(lista, finestra)
     rango = {lv: i for i, lv in enumerate(LIVELLI)}
-    compiti = {asyncio.create_task(_una(c, testo, add_usage, lv)): rango.get(lv, 0) for c, lv in chiamate}
+    # rango = (livello di ragionamento, preferenza): a parità di livello vince chi sta prima in GEMINI_CANDIDATI
+    compiti = {asyncio.create_task(_una(c, testo, add_usage, lv)): (rango.get(lv, 0), -lista.index(c)) for c, lv in chiamate}
     if len(chiamate) != len(lista) or any(lv != livello_base() for _, lv in chiamate):
         log.info("gara in %.1fs: %s", finestra, ", ".join(f"{c.nome}/{lv}" for c, lv in chiamate))
     errori: list[str] = []
@@ -200,7 +201,7 @@ async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None 
             if resto <= 0:
                 break
             fatti, in_corsa = await asyncio.wait(in_corsa, timeout=resto, return_when=asyncio.FIRST_COMPLETED)
-            for t in sorted(fatti, key=lambda t: -compiti[t]):
+            for t in sorted(fatti, key=lambda t: compiti[t], reverse=True):
                 try:
                     p = t.result()
                 except Exception as e:  # noqa: BLE001  (403, 429, 503, schema...: aspetto gli altri)

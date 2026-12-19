@@ -37,6 +37,11 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     memoria["ultimo_obs"] = obs
     memoria["ultimo_ctx"] = ctx
     membri = membri_attesi(a, obs, ctx)
+    condivisione = pol.nome == "condivisione"
+    if condivisione:
+        from cer.strategia import condivisione as cond
+        ctx["condivisione"] = {}
+        par = cond.fase_da_equilibrio(a, par, ctx)
 
     listino, info = costruisci_listino(a, obs, membri, par, ctx)
     perm = par["permanenza_eur_mese"]
@@ -49,6 +54,10 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     budget = pol.budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)
     offerte, info_off = pol.offerte(a, obs, membri, listino, par, budget, info, ctx)
     campagne = pol.campagne(obs, ctx, budget, offerte)
+    if condivisione:
+        st = ctx.get("condivisione") or {}
+        perm = st.get("permanenza", perm)
+        info["condivisione"] = {k: v for k, v in st.items() if k != "permanenza"}
 
     info.update({"tariffa": round(a.tariffa, 3), "m_imm": [round(x, 2) for x in a.m_imm],
                  "m_pre": [round(x, 2) for x in a.m_pre], "offerte": info_off,

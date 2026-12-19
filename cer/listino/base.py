@@ -130,7 +130,11 @@ def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | No
             _scala(listino, cat, f)
         info["tetto_spesa"] = round(f, 3)
 
-    # imprese: premi fino a incentivo * min(1, 0,55 * immessa / condivisa), verificato a fine anno
+    tetto_imprese(listino, a, obs, membri, info, entrata)
+
+
+def tetto_imprese(listino, a, obs, membri, info, entrata) -> None:
+    """Regola legale: premi alle imprese fino a incentivo * min(1, 0,55 * immessa / condivisa), verificata a fine anno."""
     ytd = _d(_d(obs.get("cer")).get("year_to_date"))
     inc = numero(ytd.get("incentivo_maturato")) + entrata
     imm = numero(ytd.get("energia_immessa_kwh")) + sum(a.imm_f)

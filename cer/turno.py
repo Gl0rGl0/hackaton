@@ -64,7 +64,7 @@ class Agente:
             residuo = dm / 1000
         else:
             residuo = float((self.match_start or {}).get("timeout_s") or 10)
-        return residuo * _env_f("GEMINI_FRAZIONE", 0.5) - _env_f("GEMINI_MARGINE_S", 3.0)
+        return residuo * _env_f("GEMINI_FRAZIONE", 0.7) - _env_f("GEMINI_MARGINE_S", 3.0)
 
     async def con_gemini(self, obs: dict, base: dict, diario: dict) -> dict:
         from cer.gemini import cadenza
@@ -82,6 +82,11 @@ class Agente:
             diario["gemini_saltato"] = f"tempo {tempo:.1f}s"
             p = cadenza.ultimi_parametri(obs)
             return strategia.applica_proposta(base, p) if p else base
+        prima = cadenza.ultimi_parametri(obs)
+        if prima:
+            # il riassunto deve descrivere quello che è applicato davvero (gli ultimi parametri di Gemini), non la
+            # base coi default: si ricalcola con quei parametri solo per aggiornare strategia.memoria["info"]
+            strategia.applica_proposta(base, prima)
         try:
             from cer.gemini.consulta import proponi
             p = await proponi(obs, tempo, self.client.add_usage if self.client else None)

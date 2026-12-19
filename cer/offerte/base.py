@@ -34,6 +34,7 @@ def scegli(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None =
     gia = {m["id"] for m in a.membri}
 
     voci, dettagli, uso, scartati = [], {}, {}, {"bloccati": 0, "altre_cer": 0, "senza_valore": 0}
+    per_tipo: dict = {}
     for c in candidati_puliti(obs):
         if c["id"] in gia:
             continue
@@ -75,14 +76,20 @@ def scegli(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None =
         p = min(p * (1 + bonus / 300), 0.9)
         peso = 1.0 if produttore else peso_cons
         valore = p * condivisa * orizzonte * peso   # kWh condivisi attesi
+        pt = per_tipo.setdefault(c["tipo"], [0, 0.0])
+        pt[0] += 1
+        pt[1] += condivisa
         voci.append((c["id"], valore, bonus + QUOTA_INGRESSO))
         uso[c["id"]] = [p * x for x in sh_imm + sh_pre]
         dettagli[c["id"]] = {"bonus": bonus, "tipo": c["tipo"], "kwh": round(condivisa), "p": round(p, 2)}
 
     scelti, metodo = ottimizza.zaino(voci, budget, max_n, uso, a.spazio_imm_f + a.spazio_pre_f)
+    giorni = max(a.giorni, 1.0)
+    per_tipo = {t: {"candidati_utili": n, "kwh_condivisi_in_piu_al_giorno": round(k / n / giorni, 1),
+                    "offerte": sum(1 for cid in scelti if dettagli[cid]["tipo"] == t)} for t, (n, k) in per_tipo.items()}
     offerte = [{"candidate_id": cid, "bonus_eur": dettagli[cid]["bonus"]} for cid in scelti]
     return offerte, {"metodo": metodo, "valutati": len(voci), "scartati": scartati,
-                     "scelti": [dict(id=cid, **dettagli[cid]) for cid in scelti]}
+                     "scelti": [dict(id=cid, **dettagli[cid]) for cid in scelti], "per_tipo": per_tipo}
 
 
 def budget(obs, a, par, membri, listino, soc, perm_costo, ctx: dict | None = None) -> float:

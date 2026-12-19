@@ -15,6 +15,8 @@ PARAMETRI_DEFAULT = {
     "permanenza_eur_mese": 0.5,
     "altre_cer": True,         # offerte anche a chi è in un'altra CER ma ha finito la permanenza minima
     "peso_incentivo": 0.5,     # quanto vale in più un kWh condiviso oltre alla tariffa (punteggio incentivo)
+    "pavimento_mercato": 1.0,  # USA_CONDIVISIONE: ogni voce >= questa frazione della media delle altre CER
+    "priorita": "auto",        # USA_CONDIVISIONE: auto | crescita | mantenimento
 }
 INTERVALLI = {
     "aggressivita": (0.0, 1.0),
@@ -22,8 +24,10 @@ INTERVALLI = {
     "quota_sociale": (0.10, 0.12),
     "permanenza_eur_mese": (0.0, 2.0),
     "peso_incentivo": (0.0, 1.0),
+    "pavimento_mercato": (0.8, 1.3),
 }
 FASI = ("auto", "produttori", "consumatori")
+PRIORITA = ("auto", "crescita", "mantenimento")
 
 
 def parametri(p: dict | None = None) -> dict:
@@ -37,4 +41,6 @@ def parametri(p: dict | None = None) -> dict:
         out["fase"] = p["fase"]
     if isinstance(p.get("altre_cer"), bool):
         out["altre_cer"] = p["altre_cer"]
+    if p.get("priorita") in PRIORITA:
+        out["priorita"] = p["priorita"]
     return out

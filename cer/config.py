@@ -42,6 +42,7 @@ class Config:
     USA_LETTURA: bool = False    # A4/A5: lettura robusta e limiti uniti a match_start
     USA_PULIZIA: bool = False    # A2/A3: pulizia nuova e taratura sui totali ufficiali
     USA_ANTITRAPPOLA: bool = False  # offerte che coincidono con la richiesta di una nota-trappola spostate di poco
+    USA_CONDIVISIONE: bool = False  # strategia "condivisione": pavimento di mercato, equilibrio, mantenimento, sopravvivenza
 
     # ---- valori (sezione 10 del piano) ----
     PONTE_FIDO_INIZIO_EUR: float = 2500.0
@@ -77,6 +78,17 @@ class Config:
     STORIA_MAX_SPOSTAMENTO: float = 0.20
     CALO_MAX_ARANCIONE: float = 0.30       # semaforo arancione: taglio massimo per voce a turno
     STAGIONE_AMPIEZZA: float = 0.6         # previsione dei saldi: sole stagionale 1 ± ampiezza (picco al 21 giugno)
+    # ---- strategia condivisione (USA_CONDIVISIONE) ----
+    PAVIMENTO_MERCATO: float = 1.0         # ogni voce >= questa frazione della media delle altre CER (Gemini 0,8-1,3)
+    M_MINIMA_PAVIMENTO: float = 0.05       # fasce dove la nostra energia non si condivide: niente pavimento
+    GUARDIA_FIDO: float = 0.3              # cassa sotto -GUARDIA_FIDO x fido: sopravvivenza, niente pavimento
+    EQUILIBRIO_MIN: float = 0.75           # immessa/prelevata nelle ore di sole: sotto servono produttori
+    EQUILIBRIO_MAX: float = 1.3            # sopra servono consumatori; in mezzo il mix è giusto (via di mezzo)
+    SOGLIA_SCALA_EUR: float = 3000.0       # cassa sopra questa soglia: si può crescere anche col mix giusto
+    PAVIMENTO_MANTENIMENTO: float = 1.15   # mantenimento: voci preziose a questa frazione della media di mercato
+    M_PREZIOSA: float = 0.30               # quota condivisa marginale oltre cui una fascia è preziosa
+    QUOTA_OFFERTE_MANTENIMENTO: float = 0.3
+    QUOTA_OFFERTE_SOPRAVVIVENZA: float = 0.1
 
     @property
     def tutto_spento(self) -> bool:
