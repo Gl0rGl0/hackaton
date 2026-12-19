@@ -10,12 +10,12 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-import analisi  # noqa: E402
-import cassa  # noqa: E402
-import config  # noqa: E402
-import contesto  # noqa: E402
-import sicurezza  # noqa: E402
-import strategia  # noqa: E402
+from cer.osservazione import analisi  # noqa: E402
+from cer import cassa  # noqa: E402
+from cer import config  # noqa: E402
+from cer import contesto  # noqa: E402
+from cer import sicurezza  # noqa: E402
+from cer import strategia  # noqa: E402
 
 M1 = RADICE / "registrazioni" / "m261219-89cb5b"
 INTERROTTA = RADICE / "registrazioni" / "m261219-373c76"

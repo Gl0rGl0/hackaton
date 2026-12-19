@@ -1,11 +1,11 @@
-"""Una sola chiamata a Gemini con le impostazioni del .env: .venv/bin/python prova_gemini.py"""
+"""Una sola chiamata a Gemini con le impostazioni del .env: .venv/bin/python strumenti/prova_gemini.py"""
 import asyncio
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 vertex = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "0").lower() in ("1", "true")
 print("modello:", os.environ.get("ARENA_MODEL", "(predefinito)"))

@@ -9,7 +9,7 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-from sicurezza import FASCE, _d, _l, numero
+from cer.sicurezza import FASCE, _d, _l, numero
 
 ORE_FASCIA = 24 // FASCE
 TARIFFA_DEFAULT = 0.20  # €/kWh condiviso, misurata sulla prova

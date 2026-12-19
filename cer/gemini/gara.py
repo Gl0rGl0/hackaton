@@ -32,9 +32,9 @@ from typing import Callable
 from google import genai
 from google.genai import types
 
-import strategia
+from cer import strategia
 
-from .agent import ISTRUZIONI, RAGIONAMENTO, Parametri
+from .agente_adk import ISTRUZIONI, RAGIONAMENTO, Parametri
 
 log = logging.getLogger("gara")
 _client: dict[str, genai.Client] = {}

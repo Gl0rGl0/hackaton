@@ -20,8 +20,8 @@ import dataclasses
 import math
 import statistics
 
-import config
-from sicurezza import CATEGORIE, FASCE, _d, _l, limite, numero
+from cer import config
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l, limite, numero
 
 EPS = 1e-4
 QUOTA_PARTENZA = 0.50          # premi attesi su acconto atteso fino all'apertura (C5)
@@ -90,7 +90,7 @@ def _valore(lst: dict, cat: str, imm, pre) -> float:
 # ------------------------------------------------------------------ concorrenti (mediana di 2 turni)
 
 def _concorrenti(obs: dict, ctx: dict) -> list[tuple[list[dict], list[dict]]]:
-    import strategia
+    from cer import strategia
     st = _stato(ctx)
     tick = _tick(obs)
     storia = st.setdefault("C_conc", {})
@@ -131,7 +131,7 @@ def _avanti(m: dict, a, obs: dict, ctx: dict) -> float:
     prof = {"tipo": m.get("tipo"), "kwp": numero(m.get("kwp")), "consumo_kwh": consumo, "misurato": True,
             "dal": str(obs.get("tick_start") or "")[:10] or None, "tariffa": a.tariffa}
     try:
-        import valore
+        from cer.offerte import valore
         v = numero(_d(valore.in_avanti(prof, ctx)).get("incentivo_eur"))
         if v > 0:
             return v
@@ -168,7 +168,7 @@ def _con_livello(lst: dict, cat: str, fasce, livello: float, canale: str = "prel
 
 def _partenza(listino, a, obs, membri, ic, cfg) -> None:
     """C5: fino all'apertura premi attesi del turno entro QUOTA_PARTENZA dell'acconto atteso."""
-    import strategia
+    from cer import strategia
     if membri:
         premi = sum(_valore(listino, m["cat"], m["imm"], m["pre"]) for m in membri)
         entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
@@ -244,7 +244,7 @@ def _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic) -> None:
     mesi = a.giorni / 30.4
     R = max(1, a.turni_rimasti)
     Q = cfg.QUOTA_MAX_AL_MEMBRO
-    import strategia
+    from cer import strategia
     cand = []
     for m in membri:
         if m["cat"] != "non_impresa" or m["bloccato"]:
@@ -350,7 +350,7 @@ def marginali_listino(a, membri: list, ctx: dict):
         cfg = _cfg(ctx)
         m_imm, m_pre = list(a.m_imm), list(a.m_pre)
         if cfg.USA_METEO:
-            import meteo
+            from cer.osservazione import meteo
             p = numero(_d(_d(ctx).get("meteo")).get("p_maltempo"), 0, 0.6, cfg.P_MALTEMPO)
             m_imm, m_pre = meteo.marginali(a, membri, p)
         if cfg.USA_APERTURA:

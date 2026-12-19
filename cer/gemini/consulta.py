@@ -11,10 +11,10 @@ from typing import Callable
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
-import strategia
-from sicurezza import _d, _l, disponibile, numero, sociale_minimo
+from cer import strategia
+from cer.sicurezza import _d, _l, disponibile, numero, sociale_minimo
 
-from .agent import MODELLO, root_agent
+from .agente_adk import MODELLO, root_agent
 
 APP = "cer_arena"
 CODICE = re.compile(r"[a-z0-9_]{1,40}")

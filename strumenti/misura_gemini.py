@@ -1,6 +1,6 @@
 """Misura la latenza reale di Gemini per livello di ragionamento, sui candidati di GEMINI_CANDIDATI.
 Solo Gemini, nessun contatto con l'arena. Prompt = riassunto vero di un turno della manche 1.
-Uso: .venv/bin/python misura_gemini.py [ripetizioni] [livelli] [turni]   (es. 6 low,medium,high 0,5,12)
+Uso: .venv/bin/python strumenti/misura_gemini.py [ripetizioni] [livelli] [turni]   (es. 6 low,medium,high 0,5,12)
 """
 import asyncio
 import json
@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent
+REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from dotenv import load_dotenv  # noqa: E402
 
@@ -17,10 +17,10 @@ load_dotenv(REPO / ".env")
 
 from google.genai import types  # noqa: E402
 
-import strategia  # noqa: E402
-from gestore_cer.agent import ISTRUZIONI, Parametri  # noqa: E402
-from gestore_cer.consulta import riassumi  # noqa: E402
-from gestore_cer.gara import _cliente, candidati  # noqa: E402
+from cer import strategia  # noqa: E402
+from cer.gemini.agente_adk import ISTRUZIONI, Parametri  # noqa: E402
+from cer.gemini.consulta import riassumi  # noqa: E402
+from cer.gemini.gara import _cliente, candidati  # noqa: E402
 
 RIP = int(sys.argv[1]) if len(sys.argv) > 1 else 5
 LIVELLI = (sys.argv[2] if len(sys.argv) > 2 else "low,medium,high").split(",")

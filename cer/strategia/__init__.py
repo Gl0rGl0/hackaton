@@ -17,11 +17,11 @@ import copy
 import math
 from datetime import date, timedelta
 
-import analisi
-import config
-import ottimizza
-from analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO, PRODUTTORI
-from sicurezza import CATEGORIE, FASCE, _d, _l, candidati, disponibile, limite, numero, sociale_minimo
+from cer.osservazione import analisi
+from cer import config
+from cer.offerte import ottimizza
+from cer.osservazione.analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO, PRODUTTORI
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l, candidati, disponibile, limite, numero, sociale_minimo
 
 GIORNO = (2, 3)  # fasce 8-12 e 12-16 (usate dai vecchi parametri)
 SERA = (4, 5)
@@ -211,7 +211,7 @@ def _scegli_k(membri, cat, canale, cap, listino, concorrenti, perm, a, k_max, k_
 
 def costruisci_listino(a, obs, membri, par, ctx: dict | None = None) -> tuple[dict, dict]:
     if _cfg(ctx).USA_APERTURA or _cfg(ctx).USA_METEO:
-        import prezzi  # C3 media mobile dei valori marginali, C2 scenari meteo (copia di a, l'originale resta)
+        from cer.listino import prezzi  # C3 media mobile dei valori marginali, C2 scenari meteo (copia di a, l'originale resta)
         a = prezzi.marginali_listino(a, membri, ctx)
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     agg = par["aggressivita"]
@@ -400,7 +400,7 @@ def sociale(obs: dict, a: analisi.Analisi, par: dict, ctx: dict | None = None) -
 def budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx: dict | None = None) -> float:
     """Budget per bonus (e campagne) del turno. Con USA_CRISI lo calcola cassa.budget_offerte (budget a impegni)."""
     if _cfg(ctx).USA_CRISI:
-        import cassa
+        from cer import cassa
         return cassa.budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)
     budget = max(0.0, disponibile(obs) - soc - perm_costo - costo_listino(listino, membri))
     return min(budget * QUOTA_BUDGET_OFFERTE * (0.6 + 0.8 * par["aggressivita"]), budget)
@@ -424,7 +424,7 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     perm = par["permanenza_eur_mese"]
     perm_costo = perm * a.giorni / 30.4 * len(a.membri)
     if cfg.USA_APERTURA:
-        import prezzi
+        from cer.listino import prezzi
         prezzi.obiettivo(listino, a, obs, membri, par, ctx, info)
         # stabilità (−15%/+30% per voce) PRIMA dei tetti: i tetti di spesa, la regola del 55% e il semaforo
         # vincono sempre sul pavimento di tenuta e sul limite di calo (misurato col libro di cassa: con il limite
@@ -434,23 +434,23 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
         _ammorbidisci(listino, obs, obs.get("limits"), ctx)
     applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx)
     if cfg.USA_CRISI:
-        import cassa
+        from cer import cassa
         cassa.tetto_premi(listino, a, obs, membri, par, ctx, info)
 
     if cfg.USA_SOCIALE:
-        import cassa
+        from cer import cassa
         soc = cassa.sociale(obs, a, par, ctx)
     else:
         soc = sociale(obs, a, par, ctx)
     budget = budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)
     if cfg.USA_FURTO:
-        import offerte as offerte_m2
+        from cer.offerte import furto as offerte_m2
         offerte, info_off = offerte_m2.scegli(a, obs, membri, listino, par, budget, ctx)
     else:
         offerte, info_off = scegli_offerte(a, obs, membri, listino, par, budget, info["fase2"], ctx)
     campagne = []
     if cfg.USA_CAMPAGNE:
-        import campagne as campagne_m2
+        from cer.offerte import campagne as campagne_m2
         spesa_offerte = sum(o["bonus_eur"] for o in offerte)
         campagne = campagne_m2.decidi(obs, ctx, max(0.0, budget - spesa_offerte))
 

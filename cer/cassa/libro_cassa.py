@@ -47,7 +47,8 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-import config
+from cer import config
+from cer.percorsi import REGISTRAZIONI
 
 CATEGORIE = ("non_impresa", "impresa")
 FASCE = 6
@@ -668,9 +669,9 @@ def ciclo_chiuso(cartella, cfg: config.Config | None = None, scenario: Scenario 
     """Rigioca la partita con `cfg`: a ogni turno l'osservazione riceve cassa e debito simulati, listino e
     permanenza decisi al turno prima, sociale dell'anno coerente, niente membri usciti nello scenario; poi
     contesto.prepara → strategia.decide → parametri Gemini del diario (come replay_fedele) → sicurezza.valida."""
-    import contesto
-    import sicurezza
-    import strategia
+    from cer import contesto
+    from cer import sicurezza
+    from cer import strategia
     P = partita(cartella)
     cfg = cfg or config.C
     sc = scenario or Scenario()
@@ -721,7 +722,7 @@ def ciclo_chiuso(cartella, cfg: config.Config | None = None, scenario: Scenario 
 
 if __name__ == "__main__":
     import sys
-    cart = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).parent / "registrazioni" / "m261219-89cb5b")
+    cart = sys.argv[1] if len(sys.argv) > 1 else str(REGISTRAZIONI / "m261219-89cb5b")
     r = ricostruisci(cart)
     print(f"ricostruzione: {r['turni']} turni, differenza massima {r['max_differenza_cent']} centesimi")
     pm = premi_modello(cart)

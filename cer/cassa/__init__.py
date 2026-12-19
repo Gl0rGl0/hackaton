@@ -17,8 +17,8 @@ import logging
 import math
 from datetime import date, timedelta
 
-import config
-from sicurezza import CATEGORIE, FASCE, _d, _l, numero, sociale_minimo
+from cer import config
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero, sociale_minimo
 
 log = logging.getLogger("cassa")
 LIVELLI = ("verde", "giallo", "arancione", "rosso")
@@ -131,8 +131,8 @@ def pavimento(ctx, giorno: date | None) -> float:
 # ------------------------------------------------------------------ tassi e storia
 
 def _membri_attesi(obs, ctx):
-    import analisi
-    import strategia
+    from cer.osservazione import analisi
+    from cer import strategia
     a = analisi.analizza(obs, None, ctx)
     return a, strategia._membri_attesi(a, obs, ctx)
 
@@ -164,7 +164,7 @@ def _tassi(obs, ctx) -> dict:
     quota_imm = 0.5
     giorni = 1.0
     try:
-        import strategia
+        from cer import strategia
         a, membri = _membri_attesi(obs, ctx)
         giorni = max(a.giorni, 1.0)
         inc_g = entrata_turno(a) / giorni
@@ -549,7 +549,7 @@ def budget_offerte(obs: dict, a, par: dict, membri, listino, soc: float, perm_co
     turno; le rate delle nuove offerte (tutte accettate) non portano la cassa prudente sotto il pavimento.
     I premi si pagano col saldo: non si tolgono dalla cassa di oggi."""
     try:
-        import strategia
+        from cer import strategia
         giorni = max(numero(getattr(a, "giorni", 1.0), 1.0, 400.0, 1.0), 1.0)
         pre_g = strategia.costo_listino(listino, membri) / giorni
         prev = previsione(obs, ctx, premi_giorno=pre_g, sociale_turno=soc)
@@ -600,7 +600,7 @@ def sociale(obs: dict, a, par: dict, ctx: dict) -> float:
 def _riduci(listino, membri, cats, riduzione, minimo_voce) -> float:
     """Riduce il costo del listino di `riduzione` (per turno) scalando le voci delle categorie in ordine,
     mai sotto minimo_voce(cat, chiave, f, valore). Ritorna la riduzione ottenuta."""
-    import strategia
+    from cer import strategia
     fatta = 0.0
     for cat in cats:
         resto = riduzione - fatta
@@ -642,7 +642,7 @@ def tetto_premi(listino: dict, a, obs: dict, membri, par: dict, ctx: dict, info:
 
 
 def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
-    import strategia
+    from cer import strategia
     cfg = _cfg(ctx)
     st = _stato(ctx)
     tick = int(numero(obs.get("tick"), 0, 10000))

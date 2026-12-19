@@ -25,8 +25,8 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-import sicurezza  # noqa: E402
-import strategia  # noqa: E402
+from cer import sicurezza  # noqa: E402
+from cer import strategia  # noqa: E402
 
 
 def cartella_da_usare(args: list[str]) -> Path:
@@ -67,8 +67,8 @@ def replay_fedele(cartella: Path, spento: bool = False, verboso: bool = True, ct
     Con spento=True ogni interruttore di config è spento: deve tornare 25/25 sulla manche 1.
     ctx_fn(obs, match_start) -> ctx permette di provare il contesto della manche 2 (default: contesto.prepara
     con gli interruttori di config). Ritorna {"uguali", "totale", "differenze", "decisioni", "tempi"}."""
-    import config
-    import contesto
+    from cer import config
+    from cer import contesto
     strategia._memoria.clear()
     contesto.azzera()
     cfg = config.Config() if spento else config.ricarica()
@@ -127,7 +127,7 @@ async def main() -> None:
         if gemini or finto:
             try:
                 if gemini:
-                    from gestore_cer.consulta import proponi
+                    from cer.gemini.consulta import proponi
                     p = await proponi(obs, 30)
                 else:
                     p = {"aggressivita": random.random(), "fase": random.choice(strategia.FASI),

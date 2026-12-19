@@ -16,7 +16,8 @@ import calendar as _cal
 import json
 import math
 from datetime import date, timedelta
-from pathlib import Path
+
+from cer.percorsi import RADICE
 
 # Incentivo lordo per mese (€, gennaio..dicembre) portato da un membro TIPICO di ogni tipo.
 # Industria: ~5.200 € l'anno; presa a febbraio ne porta ~5.100, a maggio 4.200, a fine agosto 1.400,
@@ -76,7 +77,7 @@ CORREZIONE_TARIFFA = (0.7, 1.3)
 def _costanti_apprese() -> dict:
     """Valori facoltativi da costanti_apprese.json (pacchetto E): solo lo sconto sulle dichiarazioni."""
     try:
-        d = json.loads((Path(__file__).parent / "costanti_apprese.json").read_text())
+        d = json.loads((RADICE / "costanti_apprese.json").read_text())
         s = d.get("sconto_dichiarazioni") if isinstance(d, dict) else None
         if isinstance(s, dict):
             return {k: float(v) for k, v in s.items()

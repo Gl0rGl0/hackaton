@@ -29,12 +29,13 @@ import os
 from datetime import date, timedelta
 from pathlib import Path
 
-import config
-from sicurezza import CATEGORIE, FASCE, _d, _l, numero
+from cer import config
+from cer.percorsi import REGISTRAZIONI
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero
 
 log = logging.getLogger("storia")
 
-CARTELLA_BASE = Path(__file__).parent / "registrazioni"
+CARTELLA_BASE = REGISTRAZIONI
 NOME_FILE = "storia.json"
 VERSIONE = 1
 

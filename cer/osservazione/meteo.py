@@ -29,7 +29,7 @@ import math
 import statistics
 from datetime import date, timedelta
 
-from sicurezza import FASCE, _d, _l, numero
+from cer.sicurezza import FASCE, _d, _l, numero
 
 FORMA_ESPONENTE = 1.3          # forma stagionale = radiazione extra-atmosferica ** esponente
 LATITUDINE = 42.0              # gradi: solo la forma della curva, il livello si misura in partita
@@ -138,7 +138,7 @@ def _resa_a_posteriori(obs: dict, sole_prima: float | None) -> float | None:
     """kWh immessi per kWp e per unità di sole prevista nel turno chiuso (serie last_tick_kwh dei produttori)."""
     if not sole_prima or sole_prima <= 1:
         return None
-    import analisi
+    from cer.osservazione import analisi
     kwp_tot, imm_tot = 0.0, 0.0
     for m in _l(_d(obs.get("cer")).get("members")):
         if not isinstance(m, dict):

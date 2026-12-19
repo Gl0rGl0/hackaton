@@ -11,13 +11,13 @@ from pathlib import Path
 RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 
-import analisi  # noqa: E402
-import config  # noqa: E402
-import contesto  # noqa: E402
-import meteo  # noqa: E402
-import prezzi  # noqa: E402
+from cer.osservazione import analisi  # noqa: E402
+from cer import config  # noqa: E402
+from cer import contesto  # noqa: E402
+from cer.osservazione import meteo  # noqa: E402
+from cer.listino import prezzi  # noqa: E402
 import prova_locale  # noqa: E402
-import strategia  # noqa: E402
+from cer import strategia  # noqa: E402
 
 MANCHE1 = RADICE / "registrazioni" / "m261219-89cb5b"
 CFG = config.Config(USA_APERTURA=True, USA_METEO=True)

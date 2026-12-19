@@ -56,7 +56,7 @@ def disponibile(obs: dict, ctx: dict | None = None, rosso: bool = True) -> float
     Con ctx e USA_CRISI (B1): cassa netta − pavimento − riserva, senza contare due volte il debito (quando la
     cassa è negativa debt_cents = −cash_cents). rosso=False: pavimento zero (sociale in più e campagne)."""
     if _crisi(ctx):
-        import cassa
+        from cer import cassa
         return cassa.spendibile(obs, ctx, rosso=rosso)
     cer = _d(obs.get("cer"))
     cassa = numero(cer.get("cash_cents"), -math.inf) / 100

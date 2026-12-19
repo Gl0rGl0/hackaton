@@ -11,13 +11,13 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-import campagne  # noqa: E402
-import config  # noqa: E402
-import contesto  # noqa: E402
-import offerte  # noqa: E402
+from cer.offerte import campagne  # noqa: E402
+from cer import config  # noqa: E402
+from cer import contesto  # noqa: E402
+from cer.offerte import furto  # noqa: E402
 import prova_locale  # noqa: E402
-import sicurezza  # noqa: E402
-import strategia  # noqa: E402
+from cer import sicurezza  # noqa: E402
+from cer import strategia  # noqa: E402
 
 MANCHE1 = RADICE / "registrazioni" / "m261219-89cb5b"
 CFG = config.Config(USA_FURTO=True, USA_CAMPAGNE=True)
@@ -26,28 +26,28 @@ _cattura: dict = {}
 
 
 def _replay():
-    """Replay della manche 1 con furto e campagne: per ogni turno gli argomenti di offerte.scegli (prima chiamata)."""
+    """Replay della manche 1 con furto e campagne: per ogni turno gli argomenti di furto.scegli (prima chiamata)."""
     if _cattura:
         return _cattura
-    orig = offerte.scegli
+    orig = furto.scegli
 
     def spia(a, obs, membri, listino, par, budget, ctx):
         t = int(obs.get("tick"))
         if t not in _cattura:
             _cattura[t] = (a, obs, membri, copy.deepcopy(listino), dict(par), budget, ctx)
         return orig(a, obs, membri, listino, par, budget, ctx)
-    offerte.scegli = spia
+    furto.scegli = spia
     try:
         r = prova_locale.replay_fedele(MANCHE1, verboso=False, ctx_fn=lambda o, ms: contesto.prepara(o, ms, CFG))
     finally:
-        offerte.scegli = orig
+        furto.scegli = orig
     _cattura["_decisioni"] = r["decisioni"]
     return _cattura
 
 
 def _scegli(t, budget=AMPIO):
     a, obs, membri, listino, par, b, ctx = _replay()[t]
-    return offerte.scegli(a, obs, membri, listino, par, b if budget is None else budget, ctx), obs, listino, par, ctx
+    return furto.scegli(a, obs, membri, listino, par, b if budget is None else budget, ctx), obs, listino, par, ctx
 
 
 @unittest.skipUnless(MANCHE1.exists(), "registrazioni della manche 1 assenti")
@@ -113,7 +113,7 @@ class OfferteReplay(unittest.TestCase):
                 c = cand[v["id"]]
                 if not c["cer_attuale"] or c["cer_attuale"] not in conc:
                     continue
-                imm, pre = offerte._kwh_candidato(c, a, solare, prof)
+                imm, pre = furto._kwh_candidato(c, a, solare, prof)
                 cat = c["categoria"]
                 nostro = strategia._valore_listino(listino, cat, imm, pre) + par["permanenza_eur_mese"] * mesi
                 l, p = conc[c["cer_attuale"]]
@@ -140,17 +140,17 @@ class OfferteReplay(unittest.TestCase):
     def test_semaforo_rosso_solo_offerte_che_si_pagano(self):
         a, obs, membri, listino, par, b, ctx = _replay()[2]
         ctx2 = dict(ctx, semaforo={"livello": "rosso"})
-        off, _ = offerte.scegli(a, obs, membri, listino, par, AMPIO, ctx2)
+        off, _ = furto.scegli(a, obs, membri, listino, par, AMPIO, ctx2)
         self.assertTrue(all(o["bonus_eur"] <= CFG.QUOTA_INGRESSO_EUR for o in off))
         ctx3 = dict(ctx, semaforo={"livello": "giallo"}, segnali={"piano_b": ["prudenza"]})
-        off3, info3 = offerte.scegli(a, obs, membri, listino, par, 1000.0, ctx3)
+        off3, info3 = furto.scegli(a, obs, membri, listino, par, 1000.0, ctx3)
         self.assertLessEqual(info3["spesa_due_saldi"], 500.0 + 1e-6)
         self.assertEqual(campagne.decidi(obs, dict(ctx, semaforo={"livello": "giallo"}), AMPIO), [])
 
 
 class Robustezza(unittest.TestCase):
     def test_dati_rotti_nessuna_eccezione(self):
-        off, info = offerte.scegli(None, {"tick": "x"}, [], {}, {}, 100.0, None)
+        off, info = furto.scegli(None, {"tick": "x"}, [], {}, {}, 100.0, None)
         self.assertEqual(off, [])
         self.assertEqual(campagne.decidi(None, None, "x"), [])
         self.assertEqual(campagne.decidi({"tick": 3, "limits": {}}, {}, 100.0), [])

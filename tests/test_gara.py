@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gestore_cer import gara  # noqa: E402
+from cer.gemini import gara  # noqa: E402
 
 LITE = gara.Candidato("lite", False, "gemini-3.5-flash-lite", "x")
 FLASH = gara.Candidato("flash", True, "gemini-3.5-flash", "x")

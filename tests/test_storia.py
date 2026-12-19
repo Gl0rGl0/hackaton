@@ -14,8 +14,8 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-import config  # noqa: E402
-import storia  # noqa: E402
+from cer import config  # noqa: E402
+from cer.osservazione import storia  # noqa: E402
 
 MANCHE1 = RADICE / "registrazioni" / "m261219-89cb5b"
 ACCESA = config.Config(USA_STORIA=True)
@@ -206,7 +206,7 @@ class DecisioneInvariata(unittest.TestCase):
     def test_storia_accesa_da_sola_non_cambia_la_decisione(self):
         """Con USA_STORIA spento il replay è quello del tag; con la sola storia accesa (nessun consumatore)
         la decisione non cambia. CARTELLA_BASE è spostata: nessuna scrittura in registrazioni/."""
-        import contesto
+        from cer import contesto
         import prova_locale
         tmp = Path(tempfile.mkdtemp(prefix="test_storia_replay_"))
         try:

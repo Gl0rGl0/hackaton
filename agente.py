@@ -13,9 +13,9 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-import contesto  # noqa: E402
-import sicurezza  # noqa: E402
-import strategia  # noqa: E402
+from cer import contesto  # noqa: E402
+from cer import sicurezza  # noqa: E402
+from cer import strategia  # noqa: E402
 from arena_client import ArenaClient  # noqa: E402
 
 USA_GEMINI = os.environ.get("USA_GEMINI", "0") == "1"
@@ -55,7 +55,7 @@ def tempo_gemini(obs: dict | None = None) -> float:
 
 
 async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
-    from gestore_cer import cadenza
+    from cer.gemini import cadenza
     motivo = cadenza.motivo_chiamata(obs)
     if motivo is None:  # turno senza chiamata: riuso i parametri dell'ultima risposta di Gemini
         p = cadenza.ultimi_parametri(obs)
@@ -71,7 +71,7 @@ async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
         p = cadenza.ultimi_parametri(obs)
         return strategia.applica_proposta(base, p) if p else base
     try:
-        from gestore_cer.consulta import proponi
+        from cer.gemini.consulta import proponi
         p = await proponi(obs, tempo, client.add_usage if client else None)
     except Exception as e:  # noqa: BLE001  (timeout, credenziali, quota, risposta strana)
         log.warning("Gemini non disponibile (%r): resto sulla strategia in codice", e)
@@ -247,7 +247,7 @@ def evento(msg: dict) -> None:
             t = int(sicurezza.numero(msg.get("tick"), -1, 10_000, -1))
             salva(msg.get("match_id") or _match_corrente["id"], f"ack_{t:03d}.json", msg)
             if msg.get("accepted") is False:  # un rifiuto spegne le campagne per tutta la partita
-                import campagne
+                from cer.offerte import campagne
                 campagne.segna_ack({"stato": contesto._stato}, False)
         elif tipo == "match_end":
             salva(msg.get("match_id") or _match_corrente["id"], "match_end.json", msg)

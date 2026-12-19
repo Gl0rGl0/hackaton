@@ -7,8 +7,8 @@ from pathlib import Path
 RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 
-import config  # noqa: E402
-import libro_cassa as lc  # noqa: E402
+from cer import config  # noqa: E402
+from cer.cassa import libro_cassa as lc  # noqa: E402
 
 REG = RADICE / "registrazioni"
 MANCHE_1 = REG / "m261219-89cb5b"

@@ -7,7 +7,7 @@ from pathlib import Path
 RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 
-import valore  # noqa: E402
+from cer.offerte import valore  # noqa: E402
 
 MS = RADICE / "registrazioni" / "m261219-89cb5b" / "match_start.json"
 

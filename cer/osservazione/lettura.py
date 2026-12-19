@@ -14,8 +14,8 @@ from __future__ import annotations
 import math
 from collections import Counter
 
-from analisi import KWP_MAX_TIPO
-from sicurezza import CATEGORIE, FASCE, _d, _l
+from cer.osservazione.analisi import KWP_MAX_TIPO
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l
 
 CANALI = ("immissione", "prelievo")
 TIPI_IMPRESA = ("pmi_consumatrice", "pmi_prosumer", "piccola_industria")

@@ -1,7 +1,7 @@
 """Cruscotto della partita: legge registrazioni/ e la mostra nel browser.
 
-    .venv/bin/python cruscotto.py              # poi apri http://127.0.0.1:8770
-    .venv/bin/python cruscotto.py <cartella>   # altre registrazioni
+    .venv/bin/python strumenti/cruscotto.py              # poi apri http://127.0.0.1:8770
+    .venv/bin/python strumenti/cruscotto.py <cartella>   # altre registrazioni
 """
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from sicurezza import _d, _l, numero, sociale_minimo
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # per importare cer dalla cartella strumenti
+from cer.percorsi import REGISTRAZIONI as _REGISTRAZIONI  # noqa: E402
+from cer.sicurezza import _d, _l, numero, sociale_minimo  # noqa: E402
 
 QUI = Path(__file__).parent
-REGISTRAZIONI = Path(sys.argv[1]) if len(sys.argv) > 1 else QUI / "registrazioni"
+REGISTRAZIONI = Path(sys.argv[1]) if len(sys.argv) > 1 else _REGISTRAZIONI
 PORTA = 8770
 NOME_OK = re.compile(r"[\w.\-]{1,80}")
 _cache: dict[Path, tuple[float, dict]] = {}

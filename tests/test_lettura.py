@@ -15,11 +15,11 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-import config  # noqa: E402
-import contesto  # noqa: E402
-import lettura  # noqa: E402
-import sicurezza  # noqa: E402
-import strategia  # noqa: E402
+from cer import config  # noqa: E402
+from cer import contesto  # noqa: E402
+from cer.osservazione import lettura  # noqa: E402
+from cer import sicurezza  # noqa: E402
+from cer import strategia  # noqa: E402
 from fixtures import osservazione  # noqa: E402
 from validatore import valida as severo  # noqa: E402
 

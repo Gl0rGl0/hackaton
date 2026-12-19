@@ -22,8 +22,8 @@ import logging
 import math
 from datetime import date
 
-import valore
-from sicurezza import CATEGORIE, FASCE, _d, _l, numero
+from cer.offerte import valore
+from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero
 
 log = logging.getLogger("offerte")
 
@@ -113,7 +113,7 @@ def accettazione(tipo: str, libero: bool, bonus: float, rapporto: float, soglia:
 
 def _kwh_candidato(c: dict, a, solare: list[float], profili: dict) -> tuple[list[float], list[float]]:
     """kWh immessi e prelevati nel turno, per fascia, stimati dalle dichiarazioni (sconto per tipo)."""
-    import strategia
+    from cer import strategia
     tipo = c["tipo"]
     produttore = tipo in strategia.PRODUTTORI and c["kwp"] > 0
     imm = [0.0] * FASCE
@@ -161,7 +161,7 @@ def scegli(a, obs: dict, membri: list, listino: dict, par: dict, budget: float, 
 
 
 def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
-    import strategia
+    from cer import strategia
     if a is None or not isinstance(listino, dict) or not isinstance(par, dict):
         return [], {"errore": "dati mancanti"}
     cfg = strategia._cfg(ctx)

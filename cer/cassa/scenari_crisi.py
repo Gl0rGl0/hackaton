@@ -1,9 +1,9 @@
 """Scenari di crisi sul conto di cassa a ciclo chiuso (pacchetto F, piano manche 2 sezioni 5 e 8B).
 
-    .venv/bin/python scenari_crisi.py                          # interruttori da os.environ (default spenti)
-    USA_CRISI=1 USA_SOCIALE=1 .venv/bin/python scenari_crisi.py
-    .venv/bin/python scenari_crisi.py USA_CRISI=1 PONTE_FIDO_INIZIO_EUR=2500 --partita registrazioni/<id>
-    .venv/bin/python scenari_crisi.py --spento | --tutto-acceso | --json
+    .venv/bin/python -m cer.cassa.scenari_crisi                          # interruttori da os.environ (default spenti)
+    USA_CRISI=1 USA_SOCIALE=1 .venv/bin/python -m cer.cassa.scenari_crisi
+    .venv/bin/python -m cer.cassa.scenari_crisi USA_CRISI=1 PONTE_FIDO_INIZIO_EUR=2500 --partita registrazioni/<id>
+    .venv/bin/python -m cer.cassa.scenari_crisi --spento | --tutto-acceso | --json
 
 Scenari (sulla manche 1, o sulla partita data con --partita):
   acconto −35% per due mesi di fila in inverno, estate e autunno; uscita delle 5 aziende migliori (per condivisa
@@ -20,12 +20,12 @@ from dataclasses import fields
 from datetime import date
 from pathlib import Path
 
-import config
-import libro_cassa as lc
+from cer import config
+from cer.cassa import libro_cassa as lc
+from cer.percorsi import REGISTRAZIONI
 
-QUI = Path(__file__).parent
-MANCHE_1 = QUI / "registrazioni" / "m261219-89cb5b"
-PROVE_IN_ROSSO = [QUI / "registrazioni" / "m261219-ec47e3", QUI / "registrazioni" / "m261219-373c76"]
+MANCHE_1 = REGISTRAZIONI / "m261219-89cb5b"
+PROVE_IN_ROSSO = [REGISTRAZIONI / "m261219-ec47e3", REGISTRAZIONI / "m261219-373c76"]
 # stagioni come mesi di calendario (da 0): due mesi di fila
 STAGIONI = {"inverno": (0, 1), "estate": (5, 6), "autunno": (8, 9)}
 ACCONTO_CRISI = 0.65      # acconto −35%

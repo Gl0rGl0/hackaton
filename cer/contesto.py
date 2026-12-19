@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 
-import config
+from cer import config
 
 log = logging.getLogger("contesto")
 
@@ -52,27 +52,27 @@ def prepara(obs: dict, match_start: dict | None = None, cfg: config.Config | Non
     if cfg.tutto_spento:
         return ctx
 
-    import lettura
+    from cer.osservazione import lettura
     if cfg.USA_LETTURA:  # normalizza l'osservazione sul posto (l'originale è già salvata da agente.py)
         ctx["anomalie"] = _prova(ctx, "lettura.controlla", lettura.controlla, obs, ctx) or []
     ctx["limiti"] = _prova(ctx, "lettura.limiti", lettura.limiti, obs, ctx) or {}
 
     if cfg.USA_STORIA:
-        import storia
+        from cer.osservazione import storia
         _prova(ctx, "storia.aggiorna", storia.aggiorna, obs, ctx)
     if not ctx.get("apertura"):
-        import storia
+        from cer.osservazione import storia
         ctx["apertura"] = {"aperto": bool(_prova(ctx, "storia.mercato_aperto", storia.mercato_aperto, obs, ctx))}
     if not ctx.get("fase"):
-        import storia
+        from cer.osservazione import storia
         ctx["fase"] = _prova(ctx, "storia.fase_da_calendario", storia.fase_da_calendario, obs, ctx)
 
     if cfg.USA_METEO:
-        import meteo
+        from cer.osservazione import meteo
         ctx["meteo"] = _prova(ctx, "meteo.riconosci", meteo.riconosci, obs, ctx)
 
     if cfg.USA_CRISI or cfg.USA_SOCIALE or cfg.USA_FURTO:
-        import cassa
+        from cer import cassa
         ctx["previsione"] = _prova(ctx, "cassa.previsione", cassa.previsione, obs, ctx)
         ctx["semaforo"] = _prova(ctx, "cassa.semaforo", cassa.semaforo, obs, ctx)
     return ctx
@@ -82,5 +82,5 @@ def dopo_decisione(obs: dict, decisione: dict, ctx: dict | None) -> None:
     """Da chiamare dopo l'invio: la storia registra la decisione (offerte fatte, listino) per il turno dopo."""
     if not isinstance(ctx, dict) or not ctx.get("cfg") or not ctx["cfg"].USA_STORIA:
         return
-    import storia
+    from cer.osservazione import storia
     _prova(ctx, "storia.registra_decisione", storia.registra_decisione, obs, decisione, ctx)
