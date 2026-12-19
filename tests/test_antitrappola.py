@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cer import comuni  # noqa: E402
 from cer import config  # noqa: E402
 from cer import sicurezza  # noqa: E402
 
@@ -18,7 +19,7 @@ class Antitrappola(unittest.TestCase):
         for f in Path(PROVA).parent.glob("*/tick_*.json"):
             obs = json.loads(f.read_text())
             tr = sicurezza.candidati_trappola(obs)
-            for c in sicurezza.candidati(obs):
+            for c in comuni.candidati(obs):
                 n = c.get("nota")
                 if not isinstance(n, str) or not n:
                     continue

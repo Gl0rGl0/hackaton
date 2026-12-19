@@ -1,0 +1,161 @@
+"""Ultima barriera prima dell'invio: la decisione viene ricostruita da zero e rispetta sempre i limits dell'arena
+e la cassa. Qualunque cosa arrivi (strategia, Gemini, dati sporchi) esce una decisione valida; le correzioni
+fatte finiscono nella lista `note` (poi nel diario)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from cer.cassa.disponibile import disponibile
+from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, limite, numero
+from cer.config import interruttore
+from cer.sicurezza.trappole import SCARTO_TRAPPOLA, richieste_trappola
+from cer.sociale.minimo import sociale_minimo
+
+PERMANENZA_MAX_SE_MANCA = 0.5
+
+
+def _serie(x, hi: float) -> list[float]:
+    v = (_l(x) + [0.0] * FASCE)[:FASCE]
+    return [round(numero(a, 0.0, hi), 4) for a in v]
+
+
+def _listino(x, hi: float) -> dict:
+    out = {}
+    for c in CATEGORIE:
+        cat = _d(_d(x).get(c))
+        out[c] = {k: _serie(cat.get(k), hi) for k in ("immissione", "prelievo")}
+    return out
+
+
+@dataclass
+class _Budget:
+    """Due budget che scendono insieme: `con_rosso` ammette il pavimento negativo (bonus e listino),
+    `senza_rosso` no (sociale oltre il minimo e campagne). Senza USA_CRISI coincidono."""
+    con_rosso: float
+    senza_rosso: float
+
+    @classmethod
+    def del_turno(cls, obs: dict, ctx: dict | None, crisi: bool) -> _Budget:
+        con_rosso = disponibile(obs, ctx if crisi else None)
+        senza_rosso = disponibile(obs, ctx, rosso=False) if crisi else con_rosso
+        if crisi:  # con USA_CRISI lo spendibile è già al netto del minimo legale del sociale
+            minimo = sociale_minimo(obs)
+            con_rosso += minimo
+            senza_rosso += minimo
+        return cls(con_rosso, senza_rosso)
+
+    @property
+    def stretto(self) -> float:
+        return min(self.con_rosso, self.senza_rosso)
+
+    def spendi(self, eur: float) -> None:
+        self.con_rosso -= eur
+        self.senza_rosso -= eur
+
+
+def _listino_e_permanenza(d: dict, obs: dict, note: list[str]) -> dict:
+    listino_max = numero(limite(obs, "listino_max_eur_kwh", 0.0))
+    # nelle osservazioni della prova questo limite mancava (c'era solo in match_start, 20 €/mese):
+    # in sua assenza si ammette solo un valore piccolo, già usato dai bot (0,40)
+    perm_max = numero(limite(obs, "permanenza_max_eur_mese", PERMANENZA_MAX_SE_MANCA))
+    perm = _d(d.get("permanenza"))
+    out = {
+        "listino": _listino(d.get("listino"), listino_max),
+        "permanenza": {k: round(numero(perm.get(k), 0.0, perm_max), 2)
+                       for k in ("non_impresa_eur_mese", "impresa_eur_mese")},
+    }
+    if out["listino"] != d.get("listino"):
+        note.append(f"listino corretto (tetto {listino_max} €/kWh)")
+    return out
+
+
+def _sociale(d: dict, obs: dict, budget: _Budget, note: list[str]) -> float:
+    """Il minimo legale passa sempre, prima di offerte e campagne; oltre, solo entro il budget senza rosso."""
+    minimo = sociale_minimo(obs)
+    sociale = numero(d.get("sociale_eur"))
+    tetto = max(budget.stretto, minimo)
+    if sociale > tetto:
+        note.append(f"sociale ridotto da {sociale:.2f} a {tetto:.2f}")
+        sociale = tetto
+    budget.spendi(sociale)
+    return round(sociale, 2)
+
+
+def _offerte(d: dict, obs: dict, ctx: dict | None, crisi: bool, budget: _Budget, note: list[str]) -> list[dict]:
+    quota_ing, in_crisi, fido_ok = 0.0, False, True
+    if crisi:
+        cfg = ctx["cfg"]
+        quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
+        in_crisi = _d(ctx.get("semaforo")).get("livello") in ("arancione", "rosso")
+        cassa_ora = numero(_d(obs.get("cer")).get("cash_cents"), -math.inf) / 100
+        fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
+
+    ids = {c.get("id") for c in candidati(obs) if isinstance(c.get("id"), str)}
+    richieste = richieste_trappola(obs) if interruttore(ctx, "USA_ANTITRAPPOLA") else {}
+    bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
+    max_offerte = int(numero(limite(obs, "max_offerte", 0)))
+    offerte = []
+    for o in _l(d.get("offerte")):
+        o = _d(o)
+        cid, bonus = o.get("candidate_id"), round(numero(o.get("bonus_eur"), 0.0, bonus_max), 2)
+        if cid in richieste and bonus >= richieste[cid] * (1 - SCARTO_TRAPPOLA):
+            # l'offerta la decide il nostro calcolo; se coincide con quanto chiede la nota la spostiamo di poco
+            bonus = round(richieste[cid] * (1 - 2 * SCARTO_TRAPPOLA), 2)
+            note.append(f"offerta {cid} spostata: coincideva con la richiesta della nota")
+        if crisi and in_crisi and bonus > quota_ing:
+            bonus = round(min(bonus, quota_ing), 2)  # arancione/rosso: solo offerte che si pagano da sole
+        # un'offerta entro la quota d'ingresso si paga da sola: non consuma budget (finché il fido regge)
+        gratis = crisi and fido_ok and bonus <= quota_ing
+        if cid not in ids or any(x["candidate_id"] == cid for x in offerte) or bonus <= 0:
+            note.append(f"offerta scartata: {str(cid)[:20]}")
+        elif len(offerte) >= max_offerte or (bonus > budget.con_rosso and not gratis):
+            note.append(f"offerta {cid} oltre il numero massimo o il budget")
+        else:
+            offerte.append({"candidate_id": cid, "bonus_eur": bonus})
+            if not gratis:
+                budget.spendi(bonus)
+    return offerte
+
+
+def _campagne(d: dict, obs: dict, budget: _Budget, note: list[str]) -> list[dict]:
+    tipi = {t for t in _l(limite(obs, "tipi_candidato", [])) if isinstance(t, str)}
+    max_contatti = int(numero(limite(obs, "max_contatti", 0)))
+    p_min = numero(limite(obs, "puntata_min_eur", 0.0))
+    p_max = numero(limite(obs, "puntata_max_eur", 0.0))
+    campagne = []
+    for c in _l(d.get("campagne")):
+        c = _d(c)
+        tipo = c.get("tipo")
+        contatti = int(numero(c.get("contatti"), 0, max_contatti))
+        puntata = round(numero(c.get("puntata_eur"), p_min, p_max), 2)
+        costo = contatti * puntata  # stima prudente: puntata per contatto
+        if tipo not in tipi or any(x["tipo"] == tipo for x in campagne) or contatti < 1 or puntata <= 0:
+            note.append(f"campagna scartata: {str(tipo)[:20]}")
+        elif costo > budget.stretto:
+            note.append(f"campagna {tipo} oltre il budget")
+        else:
+            campagne.append({"tipo": tipo, "contatti": contatti, "puntata_eur": puntata})
+            budget.spendi(costo)
+    return campagne
+
+
+def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None = None) -> dict:
+    """Ricostruisce la decisione da zero: solo campi ammessi, valori nei limiti, spese entro il budget.
+    Ordine di spesa: sociale (il minimo legale sempre), offerte, campagne. Le correzioni finiscono in `note`."""
+    note = [] if note is None else note
+    d = _d(d)
+    out = _listino_e_permanenza(d, obs, note)
+    crisi = interruttore(ctx, "USA_CRISI")
+    budget = _Budget.del_turno(obs, ctx, crisi)
+    out["sociale_eur"] = _sociale(d, obs, budget, note)
+    out["offerte"] = _offerte(d, obs, ctx, crisi, budget, note)
+    out["campagne"] = _campagne(d, obs, budget, note)
+    return out
+
+
+def decisione_riserva(obs: dict, ctx: dict | None = None) -> dict:
+    """Nessuna spesa: listino e permanenza restano come sono, si versa solo il minimo sociale."""
+    cer = _d(obs.get("cer"))
+    return valida({"listino": cer.get("listino"), "permanenza": cer.get("permanenza"),
+                   "sociale_eur": sociale_minimo(obs)}, obs, None, ctx)

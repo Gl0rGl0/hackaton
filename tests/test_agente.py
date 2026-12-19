@@ -15,6 +15,7 @@ sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
 import agente  # noqa: E402
+from cer import comuni  # noqa: E402
 from cer import contesto  # noqa: E402
 from cer import sicurezza  # noqa: E402
 from cer import strategia  # noqa: E402
@@ -48,7 +49,7 @@ class CatenaDiRipiego(unittest.TestCase):
 
     def _gira(self, obs):
         d = asyncio.run(agente.decide(obs))
-        tick = int(sicurezza.numero(obs.get("tick")))
+        tick = int(comuni.numero(obs.get("tick")))
         diario_f = self.dir / str(obs.get("match_id")) / f"diario_{tick:03d}.json"
         diario = json.loads(diario_f.read_text()) if diario_f.exists() else None
         return d, diario

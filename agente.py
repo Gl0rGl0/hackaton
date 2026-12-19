@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
+from cer import comuni  # noqa: E402
 from cer import contesto  # noqa: E402
 from cer import sicurezza  # noqa: E402
 from cer import strategia  # noqa: E402
@@ -44,7 +45,7 @@ def tempo_gemini(obs: dict | None = None) -> float:
     """Secondi concessi a Gemini in questo turno, dal tempo che il server dà al turno (deadline_ms
     dell'osservazione, altrimenti timeout_s della manche), lasciando margine al codice e all'invio.
     La gara fra modelli usa il minimo fra questo e GEMINI_FINESTRA_S."""
-    dm = sicurezza.numero((obs or {}).get("deadline_ms"), default=-1)
+    dm = comuni.numero((obs or {}).get("deadline_ms"), default=-1)
     if dm > 1e11:  # timestamp assoluto in millisecondi
         residuo = dm / 1000 - time.time()
     elif dm > 0:   # durata in millisecondi
@@ -131,7 +132,7 @@ async def decide(obs: dict) -> dict | None:
     """Catena di ripiego (A6): decisione completa (contesto, strategia, Gemini) → senza Gemini → senza offerte
     e campagne → sicurezza.decisione_riserva → None. Ogni errore va nel diario col punto in cui è nato."""
     obs = obs if isinstance(obs, dict) else {}
-    match_id, tick = obs.get("match_id"), int(sicurezza.numero(obs.get("tick")))
+    match_id, tick = obs.get("match_id"), int(comuni.numero(obs.get("tick")))
     _match_corrente["id"] = match_id or _match_corrente["id"]
     salva(match_id, f"tick_{tick:03d}.json", obs)
     diario: dict = {"fonte": "codice", "note": [], "versione": VERSIONE}
@@ -244,7 +245,7 @@ def evento(msg: dict) -> None:
         elif tipo == "tick_closed":
             log.info("turno %s chiuso: %s", msg.get("tick"), msg.get("status"))
         elif tipo == "ack":
-            t = int(sicurezza.numero(msg.get("tick"), -1, 10_000, -1))
+            t = int(comuni.numero(msg.get("tick"), -1, 10_000, -1))
             salva(msg.get("match_id") or _match_corrente["id"], f"ack_{t:03d}.json", msg)
             if msg.get("accepted") is False:  # un rifiuto spegne le campagne per tutta la partita
                 from cer.offerte import campagne

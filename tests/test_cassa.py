@@ -17,6 +17,8 @@ from cer import config  # noqa: E402
 from cer import contesto  # noqa: E402
 from cer import sicurezza  # noqa: E402
 from cer import strategia  # noqa: E402
+from cer.cassa.disponibile import disponibile  # noqa: E402
+from cer.sociale.minimo import sociale_minimo  # noqa: E402
 
 M1 = RADICE / "registrazioni" / "m261219-89cb5b"
 INTERROTTA = RADICE / "registrazioni" / "m261219-373c76"
@@ -99,15 +101,15 @@ class Semaforo(unittest.TestCase):
     def test_disponibile_senza_doppio_debito(self):
         ms, obs = carica(INTERROTTA)
         o = obs[4]   # cassa −1.566 €, debt_cents = −cash_cents
-        vecchio = sicurezza.disponibile(o)
+        vecchio = disponibile(o)
         cer = o["cer"]
         self.assertAlmostEqual(vecchio, cer["cash_cents"] / 100 - cer["debt_cents"] / 100 + 7500 - 1500)
         contesto.azzera()
         ctx = contesto.prepara(o, ms, CFG)
-        nuovo = sicurezza.disponibile(o, ctx)
+        nuovo = disponibile(o, ctx)
         # il nuovo non conta il debito due volte: al massimo cassa + ponte − riserva minima
         self.assertLessEqual(nuovo, cer["cash_cents"] / 100 + CFG.PONTE_FIDO_INIZIO_EUR - CFG.RISERVA_MIN_EUR + 1e-6)
-        self.assertLessEqual(sicurezza.disponibile(o, ctx, rosso=False), nuovo + 1e-6)
+        self.assertLessEqual(disponibile(o, ctx, rosso=False), nuovo + 1e-6)
 
 
 @unittest.skipUnless(M1.exists(), "registrazioni mancanti")
@@ -135,7 +137,7 @@ class TettoPremi(unittest.TestCase):
         self.assertLess(premi, premi_vero)
         # in crisi: niente sociale oltre il minimo e solo offerte che si pagano da sole
         v = sicurezza.valida(d, o, [], ctx)
-        self.assertLessEqual(v["sociale_eur"], round(sicurezza.sociale_minimo(o), 2) + 0.01)
+        self.assertLessEqual(v["sociale_eur"], round(sociale_minimo(o), 2) + 0.01)
         self.assertTrue(all(x["bonus_eur"] <= CFG.QUOTA_INGRESSO_EUR for x in v["offerte"]))
         # il listino resta fermo nei 3 turni dopo il taglio rosso
         self.assertGreaterEqual(ctx["stato"]["cassa"]["fermo_fino"], o["tick"] + 3)
@@ -149,7 +151,7 @@ class Sociale(unittest.TestCase):
         self.assertTrue(cassa.ultimo_turno(o, c))
         soc = cassa.sociale(o, None, {}, c)
         cassa0 = cassa._cassa(o)
-        minimo = sicurezza.sociale_minimo(o)
+        minimo = sociale_minimo(o)
         self.assertLessEqual(soc, max(minimo, cassa0 - CFG.SOCIALE_ULTIMO_MARGINE_EUR) + 0.01)
         dopo = cassa.previsione(o, c, sociale_turno=soc)["dopo_ultimo_saldo_base"]
         self.assertGreaterEqual(dopo, -0.01)
@@ -167,9 +169,9 @@ class Sociale(unittest.TestCase):
         contesto.azzera()
         c = contesto.prepara(o, ms, CFG)
         soc = cassa.sociale(o, None, {}, c)
-        self.assertLessEqual(soc, max(sicurezza.sociale_minimo(o), 2500 - CFG.SOCIALE_ULTIMO_MARGINE_EUR) + 0.01)
+        self.assertLessEqual(soc, max(sociale_minimo(o), 2500 - CFG.SOCIALE_ULTIMO_MARGINE_EUR) + 0.01)
         dopo = cassa.previsione(o, c, sociale_turno=soc)["dopo_ultimo_saldo_base"]
-        self.assertTrue(dopo >= -0.01 or soc <= sicurezza.sociale_minimo(o) + 0.01)
+        self.assertTrue(dopo >= -0.01 or soc <= sociale_minimo(o) + 0.01)
 
     def test_cassa_negativa_solo_minimo(self):
         ms, obs = carica(M1)
@@ -177,7 +179,7 @@ class Sociale(unittest.TestCase):
         o["cer"]["cash_cents"], o["cer"]["debt_cents"] = -100000, 100000
         contesto.azzera()
         c = contesto.prepara(o, ms, CFG)
-        self.assertAlmostEqual(cassa.sociale(o, None, {}, c), round(sicurezza.sociale_minimo(o), 2), delta=0.01)
+        self.assertAlmostEqual(cassa.sociale(o, None, {}, c), round(sociale_minimo(o), 2), delta=0.01)
 
     def test_puntuale_durante_l_anno(self):
         ms, obs, ctxs = contesti(M1)
@@ -185,8 +187,8 @@ class Sociale(unittest.TestCase):
         ytd = o["cer"]["year_to_date"]
         punt = CFG.QUOTA_SOCIALE_BASE * ytd["incentivo_maturato"] - ytd["sociale"]
         soc = cassa.sociale(o, None, {}, c)
-        self.assertLessEqual(soc, max(punt, sicurezza.sociale_minimo(o)) + 0.01)
-        self.assertGreaterEqual(soc, sicurezza.sociale_minimo(o) - 0.01)
+        self.assertLessEqual(soc, max(punt, sociale_minimo(o)) + 0.01)
+        self.assertGreaterEqual(soc, sociale_minimo(o) - 0.01)
 
 
 class Robustezza(unittest.TestCase):
@@ -202,7 +204,7 @@ class Robustezza(unittest.TestCase):
                 fn(o, ctx)
             cassa.sociale(o, None, {}, ctx)
             cassa.budget_offerte(o, None, {}, [], {}, 0.0, 0.0, ctx)
-            sicurezza.disponibile(o, ctx)
+            disponibile(o, ctx)
             if "cer" in o and isinstance(o.get("cer"), dict):
                 d = sicurezza.valida(strategia.decide(o, None, ctx), o, [], ctx)
                 json.dumps(d, allow_nan=False)

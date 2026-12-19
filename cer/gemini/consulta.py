@@ -13,7 +13,8 @@ from google.genai import types
 
 from cer import strategia
 from cer.comuni import _d, _l, numero
-from cer.sicurezza import disponibile, sociale_minimo
+from cer.cassa.disponibile import disponibile
+from cer.sociale.minimo import sociale_minimo
 
 from .agente_adk import MODELLO, root_agent
 

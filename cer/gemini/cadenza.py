@@ -18,7 +18,7 @@ import os
 
 from cer.comuni import _d, _l, numero
 
-from cer.sicurezza import disponibile
+from cer.cassa.disponibile import disponibile
 
 _stato: dict = {}  # per manche: ultimo turno chiamato, ultimi parametri, listini e eventi visti
 

@@ -25,6 +25,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
+from cer import comuni  # noqa: E402
 from cer import sicurezza  # noqa: E402
 from cer import strategia  # noqa: E402
 
@@ -141,7 +142,7 @@ async def main() -> None:
         dt = time.time() - t0
         precedente = d
         info = strategia._memoria.get("info", {})
-        cassa = sicurezza.numero(obs.get("cer", {}).get("cash_cents"), -1e12) / 100
+        cassa = comuni.numero(obs.get("cer", {}).get("cash_cents"), -1e12) / 100
         lst = d["listino"]
         print(f"{f.stem} ({dt:.2f}s) cassa {cassa:8.0f} €  tariffa {info.get('tariffa')}  fase2 {info.get('fase2')}"
               f"  k_imm {info.get('k_imm')}  a rischio {len(info.get('a_rischio', []))}")

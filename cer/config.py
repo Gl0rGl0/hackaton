@@ -103,3 +103,17 @@ def ricarica() -> Config:
     global C
     C = carica()
     return C
+
+
+def da_contesto(ctx, predefinita: Config | None = None) -> Config:
+    """Config portata dal contesto del turno (ctx["cfg"]); se manca, `predefinita` (default: tutto spento)."""
+    c = ctx.get("cfg") if isinstance(ctx, dict) else None
+    if isinstance(c, Config):
+        return c
+    return predefinita if predefinita is not None else Config()
+
+
+def interruttore(ctx, nome: str) -> bool:
+    """Valore dell'interruttore `nome` (es. "USA_CRISI") nella config del contesto; spento se manca."""
+    c = ctx.get("cfg") if isinstance(ctx, dict) else None
+    return bool(getattr(c, nome, False))

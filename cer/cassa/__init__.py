@@ -19,7 +19,7 @@ from datetime import date, timedelta
 
 from cer import config
 from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
-from cer.sicurezza import sociale_minimo
+from cer.sociale.minimo import sociale_minimo
 
 log = logging.getLogger("cassa")
 LIVELLI = ("verde", "giallo", "arancione", "rosso")

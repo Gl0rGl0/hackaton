@@ -22,7 +22,8 @@ from cer import config
 from cer.offerte import ottimizza
 from cer.osservazione.analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO, PRODUTTORI
 from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, data, limite, numero
-from cer.sicurezza import disponibile, sociale_minimo
+from cer.cassa.disponibile import disponibile
+from cer.sociale.minimo import sociale_minimo
 
 GIORNO = (2, 3)  # fasce 8-12 e 12-16 (usate dai vecchi parametri)
 SERA = (4, 5)
