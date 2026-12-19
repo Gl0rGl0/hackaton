@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
+import contesto  # noqa: E402
 import sicurezza  # noqa: E402
 import strategia  # noqa: E402
 from arena_client import ArenaClient  # noqa: E402
@@ -86,11 +87,16 @@ async def decide(obs: dict) -> dict | None:
     match_id, tick = obs.get("match_id"), int(sicurezza.numero(obs.get("tick")))
     salva(match_id, f"tick_{tick:03d}.json", obs)
     diario: dict = {"fonte": "codice", "note": []}
+    ctx = None
     try:
-        d = strategia.decide(obs)
+        ctx = contesto.prepara(obs, client.match_start if client else None)
+        d = strategia.decide(obs, None, ctx)
         if USA_GEMINI:
             d = await con_gemini(obs, d, diario)
-        d = sicurezza.valida(d, obs, diario["note"])
+        d = sicurezza.valida(d, obs, diario["note"], ctx)
+        m2 = strategia._memoria.get("info", {}).get("manche2")
+        if m2:
+            diario["manche2"] = m2
     except Exception as e:  # noqa: BLE001
         log.exception("turno %s: strategia fallita, uso la riserva", tick)
         diario.update(fonte="riserva", errore=repr(e)[:200])
@@ -101,6 +107,7 @@ async def decide(obs: dict) -> dict | None:
             return None
     if diario["note"]:
         log.info("turno %s, correzioni: %s", tick, "; ".join(diario["note"]))
+    contesto.dopo_decisione(obs, d, ctx)
     salva(match_id, f"decisione_{tick:03d}.json", d)
     salva(match_id, f"diario_{tick:03d}.json", diario)
     return d

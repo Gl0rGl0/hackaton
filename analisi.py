@@ -176,7 +176,7 @@ def somma_solare(obs: dict) -> float:
     return tot
 
 
-def analizza(obs: dict, solare_precedente: float | None = None) -> Analisi:
+def analizza(obs: dict, solare_precedente: float | None = None, ctx: dict | None = None) -> Analisi:
     cer = _d(obs.get("cer"))
     membri = [m for m in _l(cer.get("members")) if isinstance(m, dict) and isinstance(m.get("id"), str)]
     profili = {}

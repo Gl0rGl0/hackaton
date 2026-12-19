@@ -18,6 +18,7 @@ import math
 from datetime import date, timedelta
 
 import analisi
+import config
 import ottimizza
 from analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO, PRODUTTORI
 from sicurezza import CATEGORIE, FASCE, _d, _l, candidati, disponibile, limite, numero, sociale_minimo
@@ -65,6 +66,12 @@ SOGLIA_CONDIVISIONE = 0.55
 CALO_MAX_LISTINO = 0.75         # nuovo prezzo >= 75% del precedente (prima dei tetti di spesa)
 
 _memoria: dict = {}  # tra un turno e l'altro (stesso processo): sole del turno prima, ultima osservazione
+SPENTO = config.Config()  # tutti gli interruttori spenti: comportamento del tag manche-1
+
+
+def _cfg(ctx: dict | None) -> config.Config:
+    c = (ctx or {}).get("cfg") if isinstance(ctx, dict) else None
+    return c if isinstance(c, config.Config) else SPENTO
 
 
 # ------------------------------------------------------------------ utilità
@@ -138,8 +145,10 @@ def _valore_listino(lst: dict, cat: str, imm: list[float], pre: list[float]) -> 
 
 # ------------------------------------------------------------------ listino e retention
 
-def _membri_attesi(a: analisi.Analisi, obs: dict) -> list[dict]:
+def _membri_attesi(a: analisi.Analisi, obs: dict, ctx: dict | None = None) -> list[dict]:
     fine = _data(obs.get("tick_end")) or date.max
+    cfg = _cfg(ctx)
+    vincolo = cfg.VINCOLO_GIORNI if cfg.USA_APERTURA else PERMANENZA_MIN_GIORNI
     out = []
     for m in a.membri:
         p = a.profili.get(m["id"])
@@ -151,7 +160,7 @@ def _membri_attesi(a: analisi.Analisi, obs: dict) -> list[dict]:
             "id": m["id"], "tipo": str(m.get("type")),
             "cat": "impresa" if m.get("category") == "impresa" else "non_impresa",
             "imm": imm, "pre": pre,
-            "bloccato": bool(dal and dal + timedelta(days=PERMANENZA_MIN_GIORNI) > fine),
+            "bloccato": bool(dal and dal + timedelta(days=vincolo) > fine),
         })
     return out
 
@@ -200,7 +209,7 @@ def _scegli_k(membri, cat, canale, cap, listino, concorrenti, perm, a, k_max, k_
     return migliore, rischio_migliore
 
 
-def costruisci_listino(a, obs, membri, par) -> tuple[dict, dict]:
+def costruisci_listino(a, obs, membri, par, ctx: dict | None = None) -> tuple[dict, dict]:
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     agg = par["aggressivita"]
     k_max = 0.55 + 0.35 * agg  # mai oltre il 90% di quello che il kWh condiviso rende
@@ -231,7 +240,7 @@ def costruisci_listino(a, obs, membri, par) -> tuple[dict, dict]:
     return listino, info
 
 
-def _ammorbidisci(listino, obs, _limiti) -> None:
+def _ammorbidisci(listino, obs, _limiti, ctx: dict | None = None) -> None:
     """Il listino non scende più del 25% a turno (salvo i tetti dopo): tagli bruschi costano fiducia."""
     prima = _d(_d(obs.get("cer")).get("listino"))
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
@@ -252,7 +261,7 @@ def _scala(listino, cat, fattore):
         listino[cat][k] = [round(v * fattore, 4) for v in listino[cat][k]]
 
 
-def applica_tetti(listino, a, obs, membri, par, perm_costo, info) -> None:
+def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | None = None) -> None:
     """Tetto di spesa per turno e tetto premi imprese (regola del 55%)."""
     entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
     agg = par["aggressivita"]
@@ -306,7 +315,7 @@ def _solare_fasce(obs: dict) -> list[float]:
     return out
 
 
-def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool) -> tuple[list[dict], dict]:
+def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None = None) -> tuple[list[dict], dict]:
     inizio = _data(obs.get("tick_start")) or date.min
     solare = _solare_fasce(obs)
     if sum(solare) <= 0:
@@ -373,7 +382,7 @@ def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool) -> tuple[l
 
 # ------------------------------------------------------------------ sociale
 
-def sociale(obs: dict, a: analisi.Analisi, par: dict) -> float:
+def sociale(obs: dict, a: analisi.Analisi, par: dict, ctx: dict | None = None) -> float:
     ytd = _d(_d(obs.get("cer")).get("year_to_date"))
     obiettivo = par["quota_sociale"] * numero(ytd.get("incentivo_maturato"))
     extra = max(0.0, obiettivo - numero(ytd.get("sociale")))
@@ -385,36 +394,74 @@ def sociale(obs: dict, a: analisi.Analisi, par: dict) -> float:
 
 # ------------------------------------------------------------------ decisione
 
-def decide(obs: dict, par: dict | None = None) -> dict:
+def budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx: dict | None = None) -> float:
+    """Budget per bonus (e campagne) del turno. Con USA_CRISI lo calcola cassa.budget_offerte (budget a impegni)."""
+    if _cfg(ctx).USA_CRISI:
+        import cassa
+        return cassa.budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)
+    budget = max(0.0, disponibile(obs) - soc - perm_costo - costo_listino(listino, membri))
+    return min(budget * QUOTA_BUDGET_OFFERTE * (0.6 + 0.8 * par["aggressivita"]), budget)
+
+
+def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
+    """Decisione del turno. ctx (contesto.prepara) porta config, storia, registro, fase, meteo, previsione e
+    semaforo di cassa; con ctx=None, o interruttori spenti, il comportamento è quello del tag manche-1."""
     par = parametri(par)
+    cfg = _cfg(ctx)
+    ctx = ctx if isinstance(ctx, dict) else {"cfg": SPENTO}
     sole = _memoria.setdefault("sole", {})
     tick = int(numero(obs.get("tick")))
-    a = analisi.analizza(obs, sole.get(tick - 1))
+    a = analisi.analizza(obs, sole.get(tick - 1), ctx)
     sole[tick] = analisi.somma_solare(obs)
     _memoria["ultimo_obs"] = obs
-    membri = _membri_attesi(a, obs)
+    _memoria["ultimo_ctx"] = ctx
+    membri = _membri_attesi(a, obs, ctx)
 
-    listino, info = costruisci_listino(a, obs, membri, par)
+    listino, info = costruisci_listino(a, obs, membri, par, ctx)
     perm = par["permanenza_eur_mese"]
     perm_costo = perm * a.giorni / 30.4 * len(a.membri)
-    _ammorbidisci(listino, obs, obs.get("limits"))
-    applica_tetti(listino, a, obs, membri, par, perm_costo, info)
+    if cfg.USA_APERTURA:
+        import prezzi
+        prezzi.obiettivo(listino, a, obs, membri, par, ctx, info)
+    else:
+        _ammorbidisci(listino, obs, obs.get("limits"), ctx)
+    applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx)
+    if cfg.USA_CRISI:
+        import cassa
+        cassa.tetto_premi(listino, a, obs, membri, par, ctx, info)
+    if cfg.USA_APERTURA:
+        prezzi.limita_variazione(listino, obs, ctx, info)
 
-    soc = sociale(obs, a, par)
-    budget = max(0.0, disponibile(obs) - soc - perm_costo - costo_listino(listino, membri))
-    budget = min(budget * QUOTA_BUDGET_OFFERTE * (0.6 + 0.8 * par["aggressivita"]), budget)
-    offerte, info_off = scegli_offerte(a, obs, membri, listino, par, budget, info["fase2"])
+    if cfg.USA_SOCIALE:
+        import cassa
+        soc = cassa.sociale(obs, a, par, ctx)
+    else:
+        soc = sociale(obs, a, par, ctx)
+    budget = budget_offerte(obs, a, par, membri, listino, soc, perm_costo, ctx)
+    if cfg.USA_FURTO:
+        import offerte as offerte_m2
+        offerte, info_off = offerte_m2.scegli(a, obs, membri, listino, par, budget, ctx)
+    else:
+        offerte, info_off = scegli_offerte(a, obs, membri, listino, par, budget, info["fase2"], ctx)
+    campagne = []
+    if cfg.USA_CAMPAGNE:
+        import campagne as campagne_m2
+        spesa_offerte = sum(o["bonus_eur"] for o in offerte)
+        campagne = campagne_m2.decidi(obs, ctx, max(0.0, budget - spesa_offerte))
 
     info.update({"tariffa": round(a.tariffa, 3), "m_imm": [round(x, 2) for x in a.m_imm],
                  "m_pre": [round(x, 2) for x in a.m_pre], "offerte": info_off,
                  "costo_listino": round(costo_listino(listino, membri), 2), "budget_offerte": round(budget, 2),
                  "parametri": par})
+    if not cfg.tutto_spento:
+        info["manche2"] = {k: ctx.get(k) for k in ("fase", "semaforo", "meteo", "segnali", "anomalie", "errori")
+                           if ctx.get(k) is not None}
     _memoria["info"] = info
     return {
         "listino": listino,
         "permanenza": {"non_impresa_eur_mese": perm, "impresa_eur_mese": perm},
         "offerte": offerte,
-        "campagne": [],
+        "campagne": campagne,
         "sociale_eur": soc,
     }
 
@@ -426,6 +473,6 @@ def applica_proposta(base: dict, p: dict) -> dict:
     if not isinstance(obs, dict) or not isinstance(p, dict):
         return copy.deepcopy(base)
     try:
-        return decide(obs, p)
+        return decide(obs, p, _memoria.get("ultimo_ctx"))
     except Exception:  # noqa: BLE001
         return copy.deepcopy(base)

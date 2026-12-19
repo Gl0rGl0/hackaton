@@ -67,7 +67,7 @@ def _listino(x, hi: float) -> dict:
     return out
 
 
-def valida(d: dict, obs: dict, note: list[str] | None = None) -> dict:
+def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None = None) -> dict:
     """Ricostruisce la decisione da zero: solo campi ammessi, valori nei limiti, spese entro il budget.
     Le correzioni fatte finiscono in `note`."""
     note = [] if note is None else note
@@ -134,8 +134,8 @@ def valida(d: dict, obs: dict, note: list[str] | None = None) -> dict:
     return out
 
 
-def decisione_riserva(obs: dict) -> dict:
+def decisione_riserva(obs: dict, ctx: dict | None = None) -> dict:
     """Nessuna spesa: listino e permanenza restano come sono, si versa solo il minimo sociale."""
     cer = _d(obs.get("cer"))
     return valida({"listino": cer.get("listino"), "permanenza": cer.get("permanenza"),
-                   "sociale_eur": sociale_minimo(obs)}, obs)
+                   "sociale_eur": sociale_minimo(obs)}, obs, None, ctx)
