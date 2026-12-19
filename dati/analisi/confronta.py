@@ -1,4 +1,4 @@
-"""Esegui con python3 dati/analisi/confronta.py dalla versione a231b42 o equivalente."""
+"""Esegui con python3 dati/analisi/confronta.py (dalla radice del repo)."""
 import json
 import sys
 from collections import defaultdict
@@ -8,10 +8,7 @@ from statistics import mean
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-import config
-import contesto
-import sicurezza
-import strategia
+from cer import config, contesto, sicurezza, strategia
 
 TUTTI = config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
 
@@ -46,7 +43,7 @@ def esiti(cartella):
 def replay(cartella, cfg):
     """Stessi stati e proposte registrate, senza simulare la reazione dei membri."""
     contesto.azzera()
-    strategia._memoria.clear()
+    strategia.memoria.clear()
     ms = leggi(cartella, "match_start")
     risultati = []
     for o, g in zip(serie(cartella, "tick"), serie(cartella, "diario")):
