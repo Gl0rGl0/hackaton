@@ -30,7 +30,7 @@ PARAMETRI_DEFAULT = {
     "aggressivita": 0.6,       # 0 prudente, 1 aggressivo: tetto di k e quota di spesa
     "fase": "auto",            # auto | produttori | consumatori
     "peso_consumatori": 0.3,   # peso dei consumatori nelle offerte quando la fase è "produttori"
-    "quota_sociale": 0.08,     # quota dell'incentivo da versare al fondo sociale (minimo legale 0,05)
+    "quota_sociale": 0.12,     # quota dell'incentivo al fondo sociale (minimo legale 0,05): il sociale pesa il 25% e rende molto nel punteggio
     "permanenza_eur_mese": 0.5,
     "altre_cer": True,         # offerte anche a chi è in un'altra CER ma ha finito la permanenza minima
     "peso_incentivo": 0.5,     # quanto vale in più un kWh condiviso oltre alla tariffa (punteggio incentivo)
@@ -38,7 +38,7 @@ PARAMETRI_DEFAULT = {
 INTERVALLI = {
     "aggressivita": (0.0, 1.0),
     "peso_consumatori": (0.0, 1.0),
-    "quota_sociale": (0.05, 0.12),
+    "quota_sociale": (0.10, 0.12),
     "permanenza_eur_mese": (0.0, 2.0),
     "peso_incentivo": (0.0, 1.0),
 }

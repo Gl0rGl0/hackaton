@@ -25,7 +25,7 @@ Il tuo compito è scegliere solo questi parametri:
 - fase: "auto" (consigliato), "produttori" (servono impianti: l'immissione è scarsa rispetto ai consumi)
   oppure "consumatori" (i produttori sono saturi: c'è immissione non condivisa nelle ore di sole).
 - peso_consumatori (0-1): peso dei consumatori nelle offerte quando la fase non è "consumatori".
-- quota_sociale (0.05-0.12): quota dell'incentivo da versare al fondo sociale (il minimo legale è 0.05).
+- quota_sociale (0.10-0.12): quota dell'incentivo da versare al fondo sociale (il minimo legale è 0.05; sotto 0.10 il codice la riporta a 0.10).
 - permanenza_eur_mese (0-2): contributo mensile a ogni membro, utile alla soddisfazione.
 - peso_incentivo (0-1): quanto conta l'energia condivisa oltre al guadagno immediato.
 - motivazione: una frase.
