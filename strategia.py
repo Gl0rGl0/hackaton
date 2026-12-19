@@ -210,6 +210,9 @@ def _scegli_k(membri, cat, canale, cap, listino, concorrenti, perm, a, k_max, k_
 
 
 def costruisci_listino(a, obs, membri, par, ctx: dict | None = None) -> tuple[dict, dict]:
+    if _cfg(ctx).USA_APERTURA or _cfg(ctx).USA_METEO:
+        import prezzi  # C3 media mobile dei valori marginali, C2 scenari meteo (copia di a, l'originale resta)
+        a = prezzi.marginali_listino(a, membri, ctx)
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     agg = par["aggressivita"]
     k_max = 0.55 + 0.35 * agg  # mai oltre il 90% di quello che il kWh condiviso rende
