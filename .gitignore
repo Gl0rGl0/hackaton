@@ -7,3 +7,4 @@ __pycache__/
 *.bak.*
 misure_gemini.jsonl
 registrazioni/prova_sintetica/
+log/

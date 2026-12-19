@@ -634,13 +634,16 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
     prima = _listino_obs(obs)
     out = {}
     info["cassa_tetto"] = out
-    if int(numero(st.get("fermo_fino"), -1, 10000, -1)) >= tick and any(
-            any(prima[c][k]) for c in CATEGORIE for k in ("immissione", "prelievo")):
+    fermo = int(numero(st.get("fermo_fino"), -1, 10000, -1)) >= tick and any(
+        any(prima[c][k]) for c in CATEGORIE for k in ("immissione", "prelievo"))
+    if fermo:
+        # dopo il taglio rosso nessun aumento, ma i cali di stagione restano possibili: con il listino bloccato
+        # del tutto, in autunno i premi superavano l'acconto (ciclo chiuso, estate −35%: premi di dicembre 21.800 €
+        # contro 7.400 € di acconto, cassa a fine anno −24.700 €)
         for c in CATEGORIE:
             for k in ("immissione", "prelievo"):
-                listino[c][k] = [round(v, 4) for v in prima[c][k]]
-        out["azione"] = "listino fermo dopo il taglio rosso"
-        return
+                listino[c][k] = [round(min(v, o), 4) for v, o in zip(listino[c][k], prima[c][k])]
+        out["fermo"] = True
     giorni = max(numero(getattr(a, "giorni", 1.0), 1.0, 400.0, 1.0), 1.0)
     ts = _data(obs.get("tick_start"))
     gm = _giorni_mese(ts) if ts else 30
@@ -657,11 +660,16 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
     tetto = (cfg.PREMI_SU_ACCONTO_INVERNO if inverno else cfg.PREMI_SU_ACCONTO) * acconto
     passo = lambda c, k, f, v: min(v, (1 - cfg.CALO_MAX_VOCE) * prima[c][k][f])  # noqa: E731
     ordine = list(CATEGORIE)  # verde/giallo: tutte insieme (prima non_impresa poi impresa a pari passo)
+    rosso_prima = st.get("rosso_ultimo_tick") == tick - 1
     if livello == "rosso":
+        st["rosso_ultimo_tick"] = tick
         tetto = min(tetto, cfg.CRISI_PREMI_ROSSO * acconto)
-        passo = lambda c, k, f, v: 0.0  # noqa: E731
-        st["fermo_fino"] = tick + 3
-        out["azione"] = "taglio rosso"
+        if not st.get("rosso_tagliato") or not rosso_prima:
+            # un solo taglio deciso per episodio di rosso; nei turni dopo, se serve ancora, tagli a passi
+            passo = lambda c, k, f, v: 0.0  # noqa: E731
+            out["azione"] = "taglio rosso"
+        else:
+            out["azione"] = "rosso, tagli a passi"
     elif livello == "arancione":
         deficit = [max(0.0, -m) / (i + 1) for i, m in enumerate(_l(sem.get("margini")))]
         if deficit:
@@ -669,9 +677,14 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
         out["azione"] = "tetto arancione"
     else:
         out["azione"] = "tetto verde"
+    if livello != "rosso":
+        st["rosso_tagliato"] = False
     out["tetto_mese"] = round(tetto, 2)
     if costo_mese <= tetto:
         return
+    if out.get("azione") == "taglio rosso":  # il listino resta fermo (solo cali) solo dopo un taglio vero
+        st["fermo_fino"] = tick + 3
+        st["rosso_tagliato"] = True
     riduzione = (costo_mese - tetto) / gm * giorni
     if livello in ("rosso", "arancione"):
         _riduci(listino, membri, ordine, riduzione, passo)
