@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -29,22 +30,55 @@ def salva(match_id, nome: str, dati) -> None:
         log.exception("salvataggio fallito: %s", nome)
 
 
-def tempo_gemini() -> float:
-    timeout = float(((client.match_start if client else None) or {}).get("timeout_s") or 10)
-    return max(1.0, min(timeout * 0.5, timeout - 4))
+def _env_f(nome: str, default: float) -> float:
+    try:
+        return float(os.environ.get(nome, default))
+    except ValueError:
+        return default
+
+
+def tempo_gemini(obs: dict | None = None) -> float:
+    """Secondi concessi a Gemini in questo turno, dal tempo che il server dà al turno (deadline_ms
+    dell'osservazione, altrimenti timeout_s della manche), lasciando margine al codice e all'invio.
+    La gara fra modelli usa il minimo fra questo e GEMINI_FINESTRA_S."""
+    dm = sicurezza.numero((obs or {}).get("deadline_ms"), default=-1)
+    if dm > 1e11:  # timestamp assoluto in millisecondi
+        residuo = dm / 1000 - time.time()
+    elif dm > 0:   # durata in millisecondi
+        residuo = dm / 1000
+    else:
+        residuo = float(((client.match_start if client else None) or {}).get("timeout_s") or 10)
+    return residuo * _env_f("GEMINI_FRAZIONE", 0.5) - _env_f("GEMINI_MARGINE_S", 3.0)
 
 
 async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
+    from gestore_cer import cadenza
+    motivo = cadenza.motivo_chiamata(obs)
+    if motivo is None:  # turno senza chiamata: riuso i parametri dell'ultima risposta di Gemini
+        p = cadenza.ultimi_parametri(obs)
+        if not p:
+            return base
+        diario["fonte"] = "gemini_riuso"
+        diario["gemini"] = p
+        return strategia.applica_proposta(base, p)
+    diario["gemini_motivo"] = motivo
+    tempo = tempo_gemini(obs)
+    if tempo < _env_f("GEMINI_MINIMO_S", 1.0):  # turno troppo corto: niente Gemini, riprovo al prossimo
+        diario["gemini_saltato"] = f"tempo {tempo:.1f}s"
+        p = cadenza.ultimi_parametri(obs)
+        return strategia.applica_proposta(base, p) if p else base
     try:
         from gestore_cer.consulta import proponi
-        p = await proponi(obs, tempo_gemini(), client.add_usage if client else None)
+        p = await proponi(obs, tempo, client.add_usage if client else None)
     except Exception as e:  # noqa: BLE001  (timeout, credenziali, quota, risposta strana)
         log.warning("Gemini non disponibile (%r): resto sulla strategia in codice", e)
         diario["gemini_errore"] = repr(e)[:200]
-        return base
+        p = cadenza.ultimi_parametri(obs)
+        return strategia.applica_proposta(base, p) if p else base
+    cadenza.ricorda(obs, p)
     diario["fonte"] = "gemini"
     diario["gemini"] = p
-    log.info("Gemini (%s): %s", p.get("_fonte", "adk"), str(p.get("motivazione", ""))[:200])
+    log.info("Gemini [%s] (%s): %s", motivo, p.get("_fonte", "adk"), str(p.get("motivazione", ""))[:200])
     return strategia.applica_proposta(base, p)
 
 
