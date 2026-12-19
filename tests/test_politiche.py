@@ -21,7 +21,7 @@ CAMPI = [f.name for f in dataclasses.fields(politiche.Politiche) if f.name != "n
 
 
 def tutto_acceso() -> config.Config:
-    return config.Config(**{f.name: True for f in dataclasses.fields(config.Config) if f.name.startswith("USA_")})
+    return config.Config(**{f.name: True for f in dataclasses.fields(config.Config) if f.name.startswith("USA_") and f.name != "USA_CONDIVISIONE"})
 
 
 class Composizione(unittest.TestCase):

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from cer import config, contesto, sicurezza, strategia
 
-TUTTI = config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
+TUTTI = config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_") and f.name != "USA_CONDIVISIONE"})
 
 
 def leggi(cartella, nome):

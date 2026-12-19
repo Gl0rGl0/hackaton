@@ -34,7 +34,7 @@ FRAZIONE_USCITA = 0.5     # le aziende escono a metà della partita
 
 
 def tutto_acceso() -> config.Config:
-    return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
+    return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_") and f.name != "USA_CONDIVISIONE"})
 
 
 def scenari(cartella, cfg: config.Config) -> list[lc.Scenario]:

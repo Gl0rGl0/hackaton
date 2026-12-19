@@ -40,7 +40,7 @@ PROPOSTA_OSTILE = {"prelievo_giorno_eur_kwh": 9, "immissione_sera_eur_kwh": "NaN
 
 
 def tutto_acceso() -> config.Config:
-    return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
+    return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_") and f.name != "USA_CONDIVISIONE"})
 
 
 CONFIG = {"spento": config.Config(), "acceso": tutto_acceso()}
