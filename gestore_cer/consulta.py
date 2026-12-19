@@ -122,4 +122,7 @@ async def _chiedi(testo: str, add_usage: Callable | None) -> dict:
 
 async def proponi(obs: dict, timeout_s: float, add_usage: Callable | None = None) -> dict:
     testo = json.dumps(riassumi(obs), ensure_ascii=False)
+    from .gara import candidati, proponi_gara
+    if candidati():  # più chiavi/modelli in parallelo: vince il primo entro GEMINI_FINESTRA_S
+        return await proponi_gara(testo, timeout_s, add_usage)
     return await asyncio.wait_for(_chiedi(testo, add_usage), timeout_s)

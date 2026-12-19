@@ -44,7 +44,7 @@ async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
         return base
     diario["fonte"] = "gemini"
     diario["gemini"] = p
-    log.info("Gemini: %s", str(p.get("motivazione", ""))[:200])
+    log.info("Gemini (%s): %s", p.get("_fonte", "adk"), str(p.get("motivazione", ""))[:200])
     return strategia.applica_proposta(base, p)
 
 
