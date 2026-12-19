@@ -74,6 +74,8 @@ class Config:
     ACCONTO_PRUDENTE: float = 0.70               # scenario prudente: acconto −30%
     CAMPAGNE_QUOTA_SPENDIBILE: float = 0.10
     STORIA_MAX_SPOSTAMENTO: float = 0.20
+    CALO_MAX_ARANCIONE: float = 0.30       # semaforo arancione: taglio massimo per voce a turno
+    STAGIONE_AMPIEZZA: float = 0.6         # previsione dei saldi: sole stagionale 1 ± ampiezza (picco al 21 giugno)
 
     @property
     def tutto_spento(self) -> bool:

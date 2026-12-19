@@ -243,6 +243,12 @@ def previsione(obs: dict, ctx: dict, premi_giorno: float | None = None, sociale_
         return {}
 
 
+def _stagione(g: date, ampiezza: float) -> float:
+    """Sole stagionale relativo (1 ± ampiezza, picco al solstizio d'estate): forma, non livello."""
+    doy = g.timetuple().tm_yday
+    return max(0.05, 1.0 + ampiezza * math.cos(2 * math.pi * (doy - 172) / 365.0))
+
+
 def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     cfg = _cfg(ctx)
     _aggiorna_storia(obs, ctx)
@@ -305,6 +311,12 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     # sociale futuro (legato all'incentivo), non i premi sul prelievo
     calo = 1.0 - cfg.ACCONTO_PRUDENTE
     f_premi_prud = 1.0 - calo * numero(t.get("quota_imm"), 0.0, 1.0, 0.5)
+    # stagioni: i tassi misurati valgono per il turno appena chiuso; nei giorni futuri incentivo e premi
+    # sull'immissione seguono il sole stagionale (la prova di cer_05 è finita insolvente perché la previsione
+    # non vedeva il crollo dell'acconto di novembre e dicembre)
+    q_imm = numero(t.get("quota_imm"), 0.0, 1.0, 0.5)
+    durata = numero(_d(_d(ctx).get("match_start")).get("tick_days"), 1, 60, 15)
+    s_rif = _stagione(ts - timedelta(days=int(durata / 2)), cfg.STAGIONE_AMPIEZZA)
     for (k, s, e) in cal:
         giorni = (e - s).days + 1
         soc = numero(sociale_turno) if k == tick else cfg.QUOTA_SOCIALE_BASE * att["inc_giorno"] * giorni
@@ -318,8 +330,11 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
             inc = pre = 0.0
             g = inizio
             while g <= fm:
-                inc += _tasso_giorno(ctx, g, ts, att, "inc_giorno")
-                pre += _tasso_giorno(ctx, g, ts, att, "premi_giorno")
+                fs = 1.0
+                if g >= ts:
+                    fs = min(3.0, max(0.25, _stagione(g, cfg.STAGIONE_AMPIEZZA) / s_rif))
+                inc += _tasso_giorno(ctx, g, ts, att, "inc_giorno") * fs
+                pre += _tasso_giorno(ctx, g, ts, att, "premi_giorno") * (1.0 - q_imm + q_imm * fs)
                 g += timedelta(days=1)
             acconto = quota_acc * inc
             rate = rate_mese.get((fm.year, fm.month), 0.0)
@@ -671,6 +686,7 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
         else:
             out["azione"] = "rosso, tagli a passi"
     elif livello == "arancione":
+        passo = lambda c, k, f, v: min(v, (1 - cfg.CALO_MAX_ARANCIONE) * prima[c][k][f])  # noqa: E731
         deficit = [max(0.0, -m) / (i + 1) for i, m in enumerate(_l(sem.get("margini")))]
         if deficit:
             tetto = min(tetto, max(0.0, costo_mese - max(deficit)))
