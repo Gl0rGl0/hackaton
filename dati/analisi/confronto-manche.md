@@ -1,6 +1,37 @@
 # Perché la crescita si è fermata nella seconda manche
 
-La prima CER è cer_07 (89cb5b), la seconda cer_01 (db1ed7). I due ID non identificano la stessa squadra tra manche. Per entrambe confrontiamo le decisioni 0–23 e lo stato all'apertura del tick 24, 27 dicembre. L'ultimo turno e il conguaglio restano esclusi. Il primo posto della prima manche è riferito dal team, manca il report finale. Nella seconda il report indica 6° su 9, 0,25.
+La prima CER è cer_07 (89cb5b), la seconda cer_01 (db1ed7). I due ID non identificano la stessa squadra tra manche. I risultati finali provengono dai due report del portale condivisi dal team. Per i flussi e i confronti delle strategie usiamo invece le decisioni 0–23 e lo stato all’apertura del tick 24, 27 dicembre. Manca l’osservazione successiva al turno finale.
+
+## Risultati ufficiali dopo il conguaglio
+
+M1 prima su 9 con 3,79 punti. M2 sesta su 9 con 0,25. Nessun turno mancato, nessuna trappola seguita su 169 e 372 rispettivamente.
+
+| Indicatore | Peso | M1 | M2 | Differenza ponderata |
+|---|---:|---:|---:|---:|
+| Sociale | 25% | 8,61 | 0,57 | 2,0100 |
+| Economico | 40% | 2,12 | 0,16 | 0,7840 |
+| Incentivo | 20% | 3,59 | 0,21 | 0,6760 |
+| Soddisfazione | 15% | 0,45 | 0,04 | 0,0615 |
+
+Gli indicatori arrotondati danno 3,786 e 0,2545. Il sociale spiega il 56,9% del divario ricostruito. I bot di riferimento dipendono dallo scenario, quindi i punti persi non misurano da soli l'effetto del codice.
+
+| Registro in euro | M1 | M2 |
+|---|---:|---:|
+| Capitale | 2.500,00 | 2.500,00 |
+| Acconto | 176.702,06 | 14.673,42 |
+| Conguaglio | 44.175,48 | 3.668,36 |
+| Quote ingresso | 7.560,00 | 1.840,00 |
+| Premi | −137.389,41 | −9.430,04 |
+| Rate bonus | −12.780,73 | −3.484,77 |
+| Gestione | −4.685,83 | −2.897,51 |
+| Permanenza | −1.371,50 | −298,50 |
+| Campagne | 0,00 | −34,00 |
+| Sociale | −26.407,71 | −2.104,54 |
+| Saldo ricostruito | 48.302,36 | 4.432,42 |
+
+Gli incentivi totali passano da 220.877,54 € a 18.341,78 €. Il fondo passa dall'11,96% all'11,47% degli incentivi. Applicare la quota esatta M1 alla base M2 avrebbe aggiunto solo circa 88 € ai versamenti, a parità di incentivo. Il saldo non comprende il valore residuo usato nel punteggio economico.
+
+Nei diari M1 risultano 19 risposte selezionate di Gemini 3.5 Flash Lite, una di Flash e 5 riusi. Il livello di ragionamento non è indicato. In M2 risultano 25 risposte Flash Lite con livello high. Il replay riusa le proposte storiche e non stima l'effetto del modello.
 
 ## La svolta avviene ai tick 2 e 3
 
@@ -42,7 +73,7 @@ Delle 383 offerte della prima, 199 sono accettate (52%). Nella seconda 39 su 410
 | Fondo sociale (€) | 25.156 | 2.105 |
 | Sociale / incentivo | 11,43% | 11,60% |
 
-Il fattore 12,3 nell'energia condivisa combina circa 4 volte le presenze (4.817 contro 1.209) e 3,09 volte i kWh per presenza. Le durate dei turni confrontati coincidono. La resa per kWh condiviso è simile (18,45 contro 18,71 centesimi). La scala della comunità e il mix energetico spiegano il divario negli incentivi. Non possiamo attribuire a ogni fattore punti di classifica senza il primo report e i bot di riferimento.
+Il fattore 12,3 nell'energia condivisa combina circa 4 volte le presenze (4.817 contro 1.209) e 3,09 volte i kWh per presenza. Le durate dei turni confrontati coincidono. La resa per kWh condiviso è simile (18,45 contro 18,71 centesimi). La scala della comunità e il mix energetico spiegano il divario negli incentivi. La scomposizione dei punti è riportata sopra. Separare causalmente le scelte del team dalle condizioni della manche richiederebbe simulazioni a scenario invariato.
 
 ## Esperimento offline
 
