@@ -49,8 +49,8 @@ class Config:
     QUOTA_MAX_AL_MEMBRO: float = 0.65
     MARGINE_RETENTION: float = 1.10
     MARGINE_RETENTION_ALLARME: float = 1.20
-    PREMI_SU_ACCONTO: float = 0.85
-    PREMI_SU_ACCONTO_INVERNO: float = 0.60
+    PREMI_SU_ACCONTO: float = 0.55   # mentalità iniziale: massimizzare l economico, premi bassi (scelta del 19/12)
+    PREMI_SU_ACCONTO_INVERNO: float = 0.50
     CALO_MAX_VOCE: float = 0.15
     AUMENTO_MAX_VOCE: float = 0.30
     RISERVA_METEO: float = 0.35
