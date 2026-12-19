@@ -89,6 +89,7 @@ def replay_fedele(cartella: Path, spento: bool = False, verboso: bool = True, ct
         if ultimi_par is not None and (diario.get("gemini") or diario.get("gemini_errore") or diario.get("gemini_saltato")):
             d = strategia.applica_proposta(d, ultimi_par)
         d = sicurezza.valida(d, obs, [], ctx)
+        contesto.dopo_decisione(obs, d, ctx)
         tempi.append(time.time() - t0)
         decisioni.append(d)
         dec_f = cartella / f"decisione_{tick}.json"
