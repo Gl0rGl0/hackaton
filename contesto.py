@@ -53,9 +53,9 @@ def prepara(obs: dict, match_start: dict | None = None, cfg: config.Config | Non
         return ctx
 
     import lettura
-    ctx["limiti"] = _prova(ctx, "lettura.limiti", lettura.limiti, obs, ctx) or {}
-    if cfg.USA_LETTURA:
+    if cfg.USA_LETTURA:  # normalizza l'osservazione sul posto (l'originale è già salvata da agente.py)
         ctx["anomalie"] = _prova(ctx, "lettura.controlla", lettura.controlla, obs, ctx) or []
+    ctx["limiti"] = _prova(ctx, "lettura.limiti", lettura.limiti, obs, ctx) or {}
 
     if cfg.USA_STORIA:
         import storia

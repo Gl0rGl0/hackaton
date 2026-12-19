@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -83,42 +85,171 @@ async def con_gemini(obs: dict, base: dict, diario: dict) -> dict:
     return strategia.applica_proposta(base, p)
 
 
+def _versione_codice() -> str:
+    """Commit del codice in gara, letto una volta all'avvio (solo lettura; "ignota" se git non risponde)."""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent,
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() or "ignota"
+    except Exception:  # noqa: BLE001
+        return "ignota"
+
+
+VERSIONE = _versione_codice()
+_match_corrente: dict = {"id": None}  # per gli ack, che possono arrivare senza match_id
+
+
+def _riduci(x, prof: int = 0):
+    """Copia piccola e serializzabile in json di info/contesto per il diario (liste e testi accorciati)."""
+    if prof > 5:
+        return "..."
+    if x is None or isinstance(x, (bool, int)):
+        return x
+    if isinstance(x, float):
+        return round(x, 4) if math.isfinite(x) else None
+    if isinstance(x, str):
+        return x[:200]
+    if isinstance(x, dict):
+        return {str(k)[:60]: _riduci(v, prof + 1) for k, v in list(x.items())[:60]}
+    if isinstance(x, (list, tuple, set)):
+        return [_riduci(v, prof + 1) for v in list(x)[:30]]
+    return repr(x)[:120]
+
+
+def _corretta(d) -> bool:
+    """La decisione uscita da sicurezza.valida ha la forma minima e passa json senza NaN."""
+    if not isinstance(d, dict) or not isinstance(d.get("listino"), dict) or not isinstance(d.get("permanenza"), dict):
+        return False
+    try:
+        json.dumps(d, allow_nan=False)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 async def decide(obs: dict) -> dict | None:
+    """Catena di ripiego (A6): decisione completa (contesto, strategia, Gemini) → senza Gemini → senza offerte
+    e campagne → sicurezza.decisione_riserva → None. Ogni errore va nel diario col punto in cui è nato."""
+    obs = obs if isinstance(obs, dict) else {}
     match_id, tick = obs.get("match_id"), int(sicurezza.numero(obs.get("tick")))
+    _match_corrente["id"] = match_id or _match_corrente["id"]
     salva(match_id, f"tick_{tick:03d}.json", obs)
-    diario: dict = {"fonte": "codice", "note": []}
+    diario: dict = {"fonte": "codice", "note": [], "versione": VERSIONE}
+    errori: list[dict] = []
+
+    def errore(punto: str, e: BaseException) -> None:
+        log.error("turno %s: errore in %s: %r", tick, punto, e, exc_info=e)
+        errori.append({"punto": punto, "errore": repr(e)[:200]})
+
+    def valida(d, livello: str, c) -> dict | None:
+        note: list[str] = []
+        try:
+            out = sicurezza.valida(d, obs, note, c)
+        except Exception as e:  # noqa: BLE001
+            errore("valida", e)
+            return None
+        if not _corretta(out):
+            errori.append({"punto": "valida", "errore": f"decisione malformata al livello {livello}"})
+            return None
+        diario["note"].extend(note)
+        diario["livello"] = livello
+        return out
+
     ctx = None
     try:
         ctx = contesto.prepara(obs, client.match_start if client else None)
-        d = strategia.decide(obs, None, ctx)
-        if USA_GEMINI:
-            d = await con_gemini(obs, d, diario)
-        d = sicurezza.valida(d, obs, diario["note"], ctx)
-        m2 = strategia._memoria.get("info", {}).get("manche2")
-        if m2:
-            diario["manche2"] = m2
     except Exception as e:  # noqa: BLE001
-        log.exception("turno %s: strategia fallita, uso la riserva", tick)
-        diario.update(fonte="riserva", errore=repr(e)[:200])
+        errore("contesto", e)
+    base = None
+    try:
+        base = strategia.decide(obs, None, ctx)
+    except Exception as e:  # noqa: BLE001
+        errore("strategia", e)
+
+    d = None
+    # 1. completa: strategia con contesto, poi Gemini
+    if base is not None and USA_GEMINI:
+        try:
+            completa = await con_gemini(obs, base, diario)
+        except Exception as e:  # noqa: BLE001
+            errore("gemini", e)
+            completa = None
+        if completa is not None:
+            d = valida(completa, "completa", ctx)
+    # 2. senza Gemini
+    if d is None and base is not None:
+        if USA_GEMINI:  # Gemini caduto o scartato: il replay fedele non deve riapplicarne i parametri
+            diario["fonte"] = "codice"
+            if "gemini" in diario:
+                diario["gemini_scartato"] = diario.pop("gemini")
+        d = valida(base, "completa" if not USA_GEMINI else "senza_gemini", ctx)
+    # 3. senza offerte e campagne (se la strategia col contesto è caduta, quella del tag manche-1)
+    if d is None:
+        ridotta = base
+        if ridotta is None:
+            try:
+                ridotta = strategia.decide(obs, None, None)
+            except Exception as e:  # noqa: BLE001
+                errore("strategia", e)
+        if isinstance(ridotta, dict):
+            ridotta = {**ridotta, "offerte": [], "campagne": []}
+            d = valida(ridotta, "senza_offerte", ctx) or valida(ridotta, "senza_offerte", None)
+    # 4. riserva: nessuna spesa, solo il minimo sociale
+    if d is None:
+        diario["fonte"] = "riserva"
         try:
             d = sicurezza.decisione_riserva(obs)
-        except Exception:  # noqa: BLE001
-            log.exception("turno %s: anche la riserva è fallita", tick)
-            return None
+            if not _corretta(d):
+                raise ValueError("riserva malformata")
+            diario["livello"] = "riserva"
+        except Exception as e:  # noqa: BLE001
+            errore("riserva", e)
+            d = None
+
+    if isinstance(ctx, dict):
+        for s in ctx.get("errori") or []:
+            errori.append({"punto": "contesto", "errore": str(s)[:200]})
+        if ctx.get("anomalie"):
+            diario["anomalie"] = _riduci(ctx["anomalie"])
+    if errori:
+        diario["errori"] = errori
+        diario["errore"] = f"{errori[0]['punto']}: {errori[0]['errore']}"[:200]
+    if base is not None:
+        info = strategia._memoria.get("info") or {}
+        diario["info"] = _riduci(info)
+        if info.get("manche2"):
+            diario["manche2"] = _riduci(info["manche2"])
     if diario["note"]:
         log.info("turno %s, correzioni: %s", tick, "; ".join(diario["note"]))
-    contesto.dopo_decisione(obs, d, ctx)
+    if d is None:
+        log.error("turno %s: nessuna decisione possibile", tick)
+        salva(match_id, f"diario_{tick:03d}.json", diario)
+        return None
+    try:
+        contesto.dopo_decisione(obs, d, ctx)
+    except Exception as e:  # noqa: BLE001
+        errore("dopo_decisione", e)
+        diario["errori"] = errori
     salva(match_id, f"decisione_{tick:03d}.json", d)
     salva(match_id, f"diario_{tick:03d}.json", diario)
     return d
 
 
 def evento(msg: dict) -> None:
-    tipo = msg.get("type")
-    if tipo == "match_start":
-        salva(msg.get("match_id"), "match_start.json", msg)
-    elif tipo == "tick_closed":
-        log.info("turno %s chiuso: %s", msg.get("tick"), msg.get("status"))
+    try:
+        tipo = msg.get("type")
+        if tipo == "match_start":
+            _match_corrente["id"] = msg.get("match_id")
+            salva(msg.get("match_id"), "match_start.json", msg)
+        elif tipo == "tick_closed":
+            log.info("turno %s chiuso: %s", msg.get("tick"), msg.get("status"))
+        elif tipo == "ack":
+            t = int(sicurezza.numero(msg.get("tick"), -1, 10_000, -1))
+            salva(msg.get("match_id") or _match_corrente["id"], f"ack_{t:03d}.json", msg)
+        elif tipo == "match_end":
+            salva(msg.get("match_id") or _match_corrente["id"], "match_end.json", msg)
+    except Exception:  # noqa: BLE001  (un evento strano non deve fermare il client)
+        log.exception("evento non gestito")
 
 
 if __name__ == "__main__":
