@@ -11,14 +11,14 @@ from typing import Callable
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
+import strategia
 from sicurezza import _d, _l, disponibile, numero, sociale_minimo
-from strategia import candidati_puliti
 
-from .agent import MODELLO, Proposta, root_agent
+from .agent import MODELLO, root_agent
 
 APP = "cer_arena"
 CODICE = re.compile(r"[a-z0-9_]{1,40}")
-CHIAVI_CON_TESTO = {"id", "type", "category", "tipo"}
+CHIAVI_CON_TESTO = {"id", "fase"}
 _runner: InMemoryRunner | None = None
 
 
@@ -47,40 +47,53 @@ def solo_dati(x, chiave: str | None = None, prof: int = 0):
     return None
 
 
-def _media(x) -> float | None:
-    valori = []
-
-    def raccogli(v):
-        if isinstance(v, list):
-            for a in v:
-                raccogli(a)
-        elif isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-            valori.append(v)
-
-    raccogli(x)
-    return round(sum(valori) / len(valori), 3) if valori else None
-
-
 def riassumi(obs: dict) -> dict:
-    cer, forecast = _d(obs.get("cer")), _d(obs.get("forecast"))
+    """Riassunto già calcolato dal codice (strategia.decide deve essere girata su questa osservazione):
+    numeri e codici, mai i testi liberi né le serie grezze."""
+    cer = _d(obs.get("cer"))
+    info = _d(strategia._memoria.get("info"))
     membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
+    ytd = _d(cer.get("year_to_date"))
+    altre = []
+    for x in _l(_d(obs.get("market")).get("cers"))[:10]:
+        x = _d(x)
+        if x.get("id") == cer.get("id"):
+            continue
+        lst = _d(x.get("listino"))
+        altre.append({
+            "id": x.get("id"), "membri": x.get("members"), "fiducia": x.get("fiducia"),
+            "immissione_max": max([numero(v) for c in ("non_impresa", "impresa")
+                                   for v in _l(_d(lst.get(c)).get("immissione"))] or [0.0]),
+            "prelievo_max": max([numero(v) for c in ("non_impresa", "impresa")
+                                 for v in _l(_d(lst.get(c)).get("prelievo"))] or [0.0]),
+        })
+    off = _d(info.get("offerte"))
     return solo_dati({
         "turno": obs.get("tick"),
         "turni_totali": obs.get("n_ticks"),
         "cassa_eur": numero(cer.get("cash_cents"), -math.inf) / 100,
         "debito_eur": numero(cer.get("debt_cents")) / 100,
-        "budget_disponibile_eur": disponibile(obs),
-        "sociale_minimo_gia_previsto_eur": sociale_minimo(obs),
+        "fido_eur": _d(obs.get("limits")).get("fido_eur"),
+        "budget_disponibile_eur": round(disponibile(obs), 2),
+        "sociale_minimo_eur": round(sociale_minimo(obs), 2),
+        "da_inizio_anno": {k: ytd.get(k) for k in ("incentivo_maturato", "sociale", "energia_condivisa_kwh",
+                                                    "energia_immessa_kwh", "pagato_imprese")},
         "membri_per_tipo": dict(Counter(str(m.get("type")) for m in membri)),
-        "kwp_totali": sum(numero(m.get("kwp"), 0, 1000) for m in membri),
-        "batterie_kwh_totali": sum(numero(m.get("battery_kwh"), 0, 1000) for m in membri),
-        "da_inizio_anno": cer.get("year_to_date"),
-        "listino_attuale": cer.get("listino"),
-        "prezzo_medio_previsto_eur_mwh": _media(forecast.get("prezzi_eur_mwh")),
-        "indice_solare_medio": _media(forecast.get("indice_solare")),
-        "altre_cer": _l(_d(obs.get("market")).get("cers"))[:10],
-        "candidati": sorted(candidati_puliti(obs), key=lambda c: -c["kwp"])[:15],
-        "limiti": obs.get("limits"),
+        "kwp_totali": round(sum(numero(m.get("kwp"), 0, 1000) for m in membri), 1),
+        "usciti_ultimo_turno": len(_l(_d(cer.get("last_tick")).get("usciti"))),
+        "entrati_ultimo_turno": len(_l(_d(cer.get("last_tick")).get("entrati"))),
+        "tariffa_eur_kwh": info.get("tariffa"),
+        "quota_condivisa_marginale_immissione_per_fascia": info.get("m_imm"),
+        "quota_condivisa_marginale_prelievo_per_fascia": info.get("m_pre"),
+        "fase_consumatori_attiva": info.get("fase2"),
+        "entrata_attesa_turno_eur": info.get("entrata_attesa"),
+        "costo_listino_atteso_turno_eur": info.get("costo_listino"),
+        "membri_a_rischio_uscita": len(_l(info.get("a_rischio"))),
+        "k_immissione": info.get("k_imm"),
+        "offerte_proposte": len(_l(off.get("scelti"))),
+        "candidati_utili": off.get("valutati"),
+        "altre_cer": altre,
+        "parametri_attuali": info.get("parametri"),
     })
 
 
@@ -98,7 +111,13 @@ async def _chiedi(testo: str, add_usage: Callable | None) -> dict:
         if ev.is_final_response() and ev.content and ev.content.parts:
             risposta = ev.content.parts[0].text or ""
     m = re.search(r"\{.*\}", risposta, re.S)
-    return Proposta.model_validate_json(m.group(0) if m else risposta).model_dump()
+    grezzo = json.loads(m.group(0) if m else risposta)
+    if not isinstance(grezzo, dict):
+        raise ValueError("risposta non è un oggetto")
+    # solo i parametri noti, già ripuliti; la motivazione resta solo per il log
+    p = strategia.parametri(grezzo)
+    p["motivazione"] = str(grezzo.get("motivazione", ""))[:300]
+    return p
 
 
 async def proponi(obs: dict, timeout_s: float, add_usage: Callable | None = None) -> dict:
