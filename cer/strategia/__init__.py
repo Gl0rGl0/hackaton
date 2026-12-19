@@ -21,7 +21,8 @@ from cer.osservazione import analisi
 from cer import config
 from cer.offerte import ottimizza
 from cer.osservazione.analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO, PRODUTTORI
-from cer.sicurezza import CATEGORIE, FASCE, _d, _l, candidati, disponibile, limite, numero, sociale_minimo
+from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, data, limite, numero
+from cer.sicurezza import disponibile, sociale_minimo
 
 GIORNO = (2, 3)  # fasce 8-12 e 12-16 (usate dai vecchi parametri)
 SERA = (4, 5)
@@ -75,12 +76,6 @@ def _cfg(ctx: dict | None) -> config.Config:
 
 
 # ------------------------------------------------------------------ utilità
-
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def parametri(p: dict | None = None) -> dict:
@@ -146,7 +141,7 @@ def _valore_listino(lst: dict, cat: str, imm: list[float], pre: list[float]) -> 
 # ------------------------------------------------------------------ listino e retention
 
 def _membri_attesi(a: analisi.Analisi, obs: dict, ctx: dict | None = None) -> list[dict]:
-    fine = _data(obs.get("tick_end")) or date.max
+    fine = data(obs.get("tick_end")) or date.max
     cfg = _cfg(ctx)
     vincolo = cfg.VINCOLO_GIORNI if cfg.USA_APERTURA else PERMANENZA_MIN_GIORNI
     out = []
@@ -155,7 +150,7 @@ def _membri_attesi(a: analisi.Analisi, obs: dict, ctx: dict | None = None) -> li
         if p is None:
             continue
         imm, pre = analisi.kwh_turno(p, a.giorni, a.rapporto_solare)
-        dal = _data(m.get("since"))
+        dal = data(m.get("since"))
         out.append({
             "id": m["id"], "tipo": str(m.get("type")),
             "cat": "impresa" if m.get("category") == "impresa" else "non_impresa",
@@ -319,7 +314,7 @@ def _solare_fasce(obs: dict) -> list[float]:
 
 
 def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None = None) -> tuple[list[dict], dict]:
-    inizio = _data(obs.get("tick_start")) or date.min
+    inizio = data(obs.get("tick_start")) or date.min
     solare = _solare_fasce(obs)
     if sum(solare) <= 0:
         solare = [x * a.giorni for x in a.kwh_per_kwp_f]
@@ -335,7 +330,7 @@ def scegli_offerte(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict 
     for c in candidati_puliti(obs):
         if c["id"] in gia:
             continue
-        libero = _data(c["libero_dal"])
+        libero = data(c["libero_dal"])
         if libero and libero > inizio:          # permanenza minima ancora attiva altrove
             scartati["bloccati"] += 1
             continue

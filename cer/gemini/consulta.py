@@ -12,7 +12,8 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 
 from cer import strategia
-from cer.sicurezza import _d, _l, disponibile, numero, sociale_minimo
+from cer.comuni import _d, _l, numero
+from cer.sicurezza import disponibile, sociale_minimo
 
 from .agente_adk import MODELLO, root_agent
 

@@ -16,7 +16,9 @@ from __future__ import annotations
 import json
 import os
 
-from cer.sicurezza import _d, _l, disponibile, numero
+from cer.comuni import _d, _l, numero
+
+from cer.sicurezza import disponibile
 
 _stato: dict = {}  # per manche: ultimo turno chiamato, ultimi parametri, listini e eventi visti
 

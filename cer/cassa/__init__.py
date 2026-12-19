@@ -18,7 +18,8 @@ import math
 from datetime import date, timedelta
 
 from cer import config
-from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero, sociale_minimo
+from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
+from cer.sicurezza import sociale_minimo
 
 log = logging.getLogger("cassa")
 LIVELLI = ("verde", "giallo", "arancione", "rosso")
@@ -29,13 +30,6 @@ LIVELLI = ("verde", "giallo", "arancione", "rosso")
 def _cfg(ctx) -> config.Config:
     c = _d(ctx).get("cfg")
     return c if isinstance(c, config.Config) else config.Config()
-
-
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def _stato(ctx) -> dict:
@@ -89,11 +83,11 @@ def _calendario(obs, ctx) -> list[tuple[int, date, date]]:
     out = []
     for c in _l(_d(_d(ctx).get("match_start")).get("calendar")):
         c = _d(c)
-        t, s, e = c.get("tick"), _data(c.get("from")), _data(c.get("to"))
+        t, s, e = c.get("tick"), data(c.get("from")), data(c.get("to"))
         if isinstance(t, int) and not isinstance(t, bool) and s and e and e >= s and t >= tick:
             out.append((t, s, e))
     out.sort()
-    s, e = _data(_d(obs).get("tick_start")), _data(_d(obs).get("tick_end"))
+    s, e = data(_d(obs).get("tick_start")), data(_d(obs).get("tick_end"))
     if s and e and e >= s and (not out or out[0][0] != tick or out[0][1] != s):
         out = [(tick, s, e)]   # calendario assente o non coerente: si sintetizza dal turno corrente
         durata = (e - s).days + 1
@@ -177,7 +171,7 @@ def _tassi(obs, ctx) -> dict:
     except Exception:  # noqa: BLE001
         log.exception("cassa: tassi non calcolati")
     if inc_g <= 0:  # senza serie: media dell'anno finora
-        s = _data(obs.get("tick_start"))
+        s = data(obs.get("tick_start"))
         if s:
             trascorsi = (s - date(s.year, 1, 1)).days
             if trascorsi > 0:
@@ -205,7 +199,7 @@ def _aggiorna_storia(obs, ctx) -> None:
             bonus[e["id"]] = b
         else:
             bonus.pop(e["id"], None)   # rientro spontaneo: niente rate
-    s = _data(obs.get("tick_start"))
+    s = data(obs.get("tick_start"))
     if s:
         t = _tassi(obs, ctx)
         # i kWh dell'osservazione sono quelli del turno prima: il tasso vale per i giorni prima di tick_start
@@ -218,7 +212,7 @@ def _tasso_giorno(ctx, giorno: date, tick_start: date, attuale: dict, chiave: st
         return attuale[chiave]
     migliore = None
     for v in _d(_stato(ctx).get("giorni")).values():
-        f = _data(_d(v).get("fino"))
+        f = data(_d(v).get("fino"))
         if f and f > giorno and (migliore is None or f < migliore[0]):
             migliore = (f, numero(v.get(chiave)))
     return migliore[1] if migliore else attuale[chiave]
@@ -253,7 +247,7 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     cfg = _cfg(ctx)
     _aggiorna_storia(obs, ctx)
     cer = _d(obs.get("cer"))
-    ts = _data(obs.get("tick_start"))
+    ts = data(obs.get("tick_start"))
     cal = _calendario(obs, ctx)
     if ts is None or not cal:
         return {}
@@ -282,7 +276,7 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     rate_mese: dict[tuple[int, int], float] = {}
     for m in membri:
         b = bonus.get(m.get("id"))
-        dal = _data(m.get("since"))
+        dal = data(m.get("since"))
         if b and dal:
             for k in range(3):
                 y, mm = divmod(dal.month - 1 + k, 12)
@@ -406,7 +400,7 @@ def _semaforo(obs, ctx) -> dict:
     cassa0 = _cassa(obs)
     fido = _fido(obs, ctx)
     riserva = _riserva(prev, obs, ctx)
-    marg = _margini(prev) or [cassa0 - pavimento(ctx, _data(obs.get("tick_start")))]
+    marg = _margini(prev) or [cassa0 - pavimento(ctx, data(obs.get("tick_start")))]
     m = min(marg)
     if m >= riserva:
         grezzo = 0
@@ -449,13 +443,13 @@ def _semaforo(obs, ctx) -> dict:
     st["sem"] = nuovo
 
     nome = LIVELLI[livello]
-    pav = pavimento(ctx, _data(obs.get("tick_start")))
+    pav = pavimento(ctx, data(obs.get("tick_start")))
     acc = numero(prev.get("acconto_mese"))
     tetto = None
     if nome == "rosso":
         tetto = cfg.CRISI_PREMI_ROSSO * acc
     elif acc > 0:
-        ts = _data(obs.get("tick_start"))
+        ts = data(obs.get("tick_start"))
         inverno = bool(ts and ts.month < 3) or ctx.get("fase") == "presa"
         tetto = (cfg.PREMI_SU_ACCONTO_INVERNO if inverno else cfg.PREMI_SU_ACCONTO) * acc
     sociale = "minimo" if nome in ("arancione", "rosso") or cassa0 < 0 else ("pieno" if nome == "verde" else "base")
@@ -513,7 +507,7 @@ def spendibile(obs: dict, ctx: dict, rosso: bool = True) -> float:
         if prev is None:
             prev = previsione(obs, ctx)
         if sem is None:
-            sem = {"pavimento": pavimento(ctx, _data(obs.get("tick_start"))), "riserva": _riserva(prev, obs, ctx)}
+            sem = {"pavimento": pavimento(ctx, data(obs.get("tick_start"))), "riserva": _riserva(prev, obs, ctx)}
         return _spendibile(obs, ctx, sem, prev, rosso)
     except Exception:  # noqa: BLE001
         log.exception("cassa: spendibile fallito")
@@ -660,7 +654,7 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
                 listino[c][k] = [round(min(v, o), 4) for v, o in zip(listino[c][k], prima[c][k])]
         out["fermo"] = True
     giorni = max(numero(getattr(a, "giorni", 1.0), 1.0, 400.0, 1.0), 1.0)
-    ts = _data(obs.get("tick_start"))
+    ts = data(obs.get("tick_start"))
     gm = _giorni_mese(ts) if ts else 30
     acconto = cfg.QUOTA_ACCONTO * entrata_turno(a) / giorni * gm
     costo = strategia.costo_listino(listino, membri)

@@ -12,6 +12,7 @@ sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
 from cer.osservazione import analisi  # noqa: E402
 from cer import cassa  # noqa: E402
+from cer import comuni  # noqa: E402
 from cer import config  # noqa: E402
 from cer import contesto  # noqa: E402
 from cer import sicurezza  # noqa: E402
@@ -79,8 +80,8 @@ class Semaforo(unittest.TestCase):
             mov = obs[t]["cer"]["last_tick"].get("movimenti_cents") or {}
             if "acconto" not in mov:
                 continue
-            fine = cassa._data(obs[t - 1]["tick_end"])
-            giorno = max(cassa._fine_mesi(cassa._data(obs[t - 1]["tick_start"]), fine))
+            fine = comuni.data(obs[t - 1]["tick_end"])
+            giorno = max(cassa._fine_mesi(comuni.data(obs[t - 1]["tick_start"]), fine))
             if cassa._cassa(obs[t]) < cassa.pavimento({"cfg": CFG}, giorno):
                 primo = t - 1   # turno nel quale è arrivato quel saldo
                 break
@@ -118,7 +119,7 @@ class TettoPremi(unittest.TestCase):
         d = strategia.decide(o, None, ctx)
         a = analisi.analizza(o, None, ctx)
         membri = strategia._membri_attesi(a, o, ctx)
-        gm = cassa._giorni_mese(cassa._data(o["tick_start"]))
+        gm = cassa._giorni_mese(comuni.data(o["tick_start"]))
         premi = strategia.costo_listino(d["listino"], membri) / a.giorni * gm
         acconto = CFG.QUOTA_ACCONTO * cassa.entrata_turno(a) / a.giorni * gm
         return premi, acconto, ctx, d

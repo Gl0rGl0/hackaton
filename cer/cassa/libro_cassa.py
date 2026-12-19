@@ -48,20 +48,11 @@ from functools import lru_cache
 from pathlib import Path
 
 from cer import config
+from cer.comuni import CATEGORIE, FASCE, _d, _l
 from cer.percorsi import REGISTRAZIONI
 
-CATEGORIE = ("non_impresa", "impresa")
-FASCE = 6
 ORE_FASCIA = 24 // FASCE
 VOCI_FUORI_SALDO = ("sociale", "capitale", "interesse")
-
-
-def _d(x) -> dict:
-    return x if isinstance(x, dict) else {}
-
-
-def _l(x) -> list:
-    return x if isinstance(x, list) else []
 
 
 def _num(x, default: float = 0.0) -> float:

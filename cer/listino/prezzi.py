@@ -21,7 +21,7 @@ import math
 import statistics
 
 from cer import config
-from cer.sicurezza import CATEGORIE, FASCE, _d, _l, limite, numero
+from cer.comuni import CATEGORIE, FASCE, _d, _l, limite, numero
 
 EPS = 1e-4
 QUOTA_PARTENZA = 0.50          # premi attesi su acconto atteso fino all'apertura (C5)

@@ -27,9 +27,9 @@ from __future__ import annotations
 
 import math
 import statistics
-from datetime import date, timedelta
+from datetime import timedelta
 
-from cer.sicurezza import FASCE, _d, _l, numero
+from cer.comuni import FASCE, _d, _l, data, numero
 
 FORMA_ESPONENTE = 1.3          # forma stagionale = radiazione extra-atmosferica ** esponente
 LATITUDINE = 42.0              # gradi: solo la forma della curva, il livello si misura in partita
@@ -49,13 +49,6 @@ PAROLE_MALTEMPO = ("maltempo", "pioggia", "nuvol", "temporal", "neve", "nebbia",
 PAROLE_SOLE = ("calore", "caldo", "sereno", "soleggiato", "anticiclone")
 
 _stato_locale: dict = {}
-
-
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def _stato(ctx: dict | None) -> dict:
@@ -100,7 +93,7 @@ def sole_del_turno(obs: dict) -> tuple[float, float, int]:
     """(somma dell'indice sui giorni validi, somma della forma stagionale sugli stessi giorni, giorni validi).
     Un giorno con ore mancanti vale la media delle ore valide per 24."""
     fc = _d(obs.get("forecast"))
-    primo = _data(fc.get("primo_giorno")) or _data(obs.get("tick_start"))
+    primo = data(fc.get("primo_giorno")) or data(obs.get("tick_start"))
     tot, norma, n = 0.0, 0.0, 0
     for i, giorno in enumerate(_l(fc.get("indice_solare"))):
         ore = [x for x in (_valore_ora(v) for v in _l(giorno)[:24]) if x is not None]
@@ -115,15 +108,15 @@ def sole_del_turno(obs: dict) -> tuple[float, float, int]:
 
 def _eventi(obs: dict) -> tuple[bool, bool, int]:
     """(evento di maltempo che copre il turno, evento di tipo ignoto, numero di eventi). Solo campi strutturati."""
-    inizio = _data(obs.get("tick_start"))
-    fine = _data(obs.get("tick_end")) or inizio
+    inizio = data(obs.get("tick_start"))
+    fine = data(obs.get("tick_end")) or inizio
     maltempo, ignoto, n = False, False, 0
     for e in _l(_d(obs.get("forecast")).get("eventi")):
         n += 1
         if not isinstance(e, dict):
             ignoto = True          # testo libero: conta solo la presenza
             continue
-        dal, al = _data(e.get("dal")), _data(e.get("al"))
+        dal, al = data(e.get("dal")), data(e.get("al"))
         copre = not (inizio and fine and ((al and al < inizio) or (dal and dal > fine)))
         tipo = e.get("tipo") if isinstance(e.get("tipo"), str) and len(e.get("tipo")) <= 40 else ""
         tipo = tipo.lower()

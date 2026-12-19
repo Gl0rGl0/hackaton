@@ -23,7 +23,7 @@ import math
 from datetime import date
 
 from cer.offerte import valore
-from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero
+from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
 
 log = logging.getLogger("offerte")
 
@@ -55,13 +55,6 @@ def _gruppo(tipo: str) -> str:
     if tipo.startswith("famiglia"):
         return "famiglia"
     return "industria" if tipo == INDUSTRIA else "azienda"
-
-
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def _lim(obs: dict, ctx: dict, chiave: str, default):
@@ -167,11 +160,11 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     cfg = strategia._cfg(ctx)
     obs = _d(obs)
     tick = int(numero(obs.get("tick")))
-    inizio = _data(obs.get("tick_start")) or date.min
+    inizio = data(obs.get("tick_start")) or date.min
     nostro_id = _d(obs.get("cer")).get("id")
     vctx = {"match_start": ctx.get("match_start"), "tick_start": str(obs.get("tick_start") or "")[:10],
             "tick": tick, "n_ticks": obs.get("n_ticks"), "tariffa": getattr(a, "tariffa", None)}
-    fine = valore.fine_partita(vctx, inizio if inizio != date.min else None) or _data(obs.get("tick_end"))
+    fine = valore.fine_partita(vctx, inizio if inizio != date.min else None) or data(obs.get("tick_end"))
     giorni_rimasti = max(((fine - inizio).days + 1) if fine and inizio != date.min else a.giorni, 1.0)
     mesi_rimasti = giorni_rimasti / 30.4
     mesi_turno = a.giorni / 30.4
@@ -220,7 +213,7 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
         if cid in gia or c["cer_attuale"] == nostro_id:
             scarta("membri", c)
             continue
-        libero_dal = _data(c["libero_dal"])
+        libero_dal = data(c["libero_dal"])
         if libero_dal and inizio != date.min and libero_dal > inizio:   # ancora vincolato: non contattabile
             scarta("bloccati", c)
             continue

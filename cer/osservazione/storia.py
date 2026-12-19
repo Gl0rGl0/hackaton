@@ -31,7 +31,7 @@ from pathlib import Path
 
 from cer import config
 from cer.percorsi import REGISTRAZIONI
-from cer.sicurezza import CATEGORIE, FASCE, _d, _l, numero
+from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
 
 log = logging.getLogger("storia")
 
@@ -56,12 +56,6 @@ LIVELLO_MIN = 0.05            # sotto questa somma di prezzi un listino è "a ze
 
 
 # ------------------------------------------------------------------ piccoli strumenti
-
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def _iso(d: date | None) -> str | None:
@@ -167,14 +161,14 @@ def _data_vincolo(obs: dict, ms: dict, cfg: config.Config) -> date | None:
     """Fine del vincolo iniziale: libero_dal dei membri se il server lo manda (il più frequente), altrimenti
     la data di fondazione (since più vecchio dei membri, o inizio del calendario) più VINCOLO_GIORNI."""
     membri = [m for m in _l(_d(_d(obs).get("cer")).get("members")) if isinstance(m, dict)]
-    liberi = [d for d in (_data(m.get("libero_dal")) for m in membri) if d]
+    liberi = [d for d in (data(m.get("libero_dal")) for m in membri) if d]
     if liberi:
         return max(set(liberi), key=lambda d: (liberi.count(d), -d.toordinal()))
-    since = [d for d in (_data(m.get("since")) for m in membri) if d]
+    since = [d for d in (data(m.get("since")) for m in membri) if d]
     base = min(since) if since else None
     if base is None:
         cal = [c for c in _l(ms.get("calendar")) if isinstance(c, dict)]
-        base = _data(cal[0].get("from")) if cal else None
+        base = data(cal[0].get("from")) if cal else None
     return base + timedelta(days=cfg.VINCOLO_GIORNI) if base else None
 
 
@@ -242,7 +236,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     tick = _tick(obs)
     if tick < 0:
         tick = (st.turni[-1]["tick"] + 1) if st.turni else 0
-    inizio = _data(obs.get("tick_start"))
+    inizio = data(obs.get("tick_start"))
     nostro = cer.get("id") if isinstance(cer.get("id"), str) else ms.get("cer_id")
     reg = st.registro
 
@@ -273,7 +267,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
 
     # 2. entrati e usciti (mai il motivo)
     entrati, usciti = [], []
-    data_cambio = _data(prec.get("da")) if prec else None
+    data_cambio = data(prec.get("da")) if prec else None
     data_cambio = data_cambio or inizio
     for x in _l(lt.get("entrati")):
         x = _d(x)
@@ -308,7 +302,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
                   "kwp": round(numero(c.get("kwp"), 0, 1e5, r.get("kwp") or 0.0), 3),
                   "consumo_kwh": round(numero(c.get("consumo_annuo_stimato_kwh"), 0, 1e8, r.get("consumo_kwh") or 0.0), 1),
                   "cer": cer_att, "visto_tick": tick, "nostro": bool(cer_att and cer_att == nostro)})
-        ld = _data(c.get("libero_dal"))
+        ld = data(c.get("libero_dal"))
         if ld:
             r["libero_dal"] = _iso(ld)
 
@@ -327,8 +321,8 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
                   "categoria": m.get("category") if m.get("category") in CATEGORIE else r.get("categoria"),
                   "kwp": round(numero(m.get("kwp"), 0, 1e5, r.get("kwp") or 0.0), 3),
                   "cer": nostro, "visto_tick": tick, "nostro": True})
-        ld = _data(m.get("libero_dal"))
-        dal = _data(m.get("since"))
+        ld = data(m.get("libero_dal"))
+        dal = data(m.get("since"))
         if ld:
             r["libero_dal"] = _iso(ld)
         elif dal:
@@ -358,7 +352,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     if not ap.get("data"):
         ap["data"] = _iso(_data_vincolo(obs, ms, cfg))
     if not ap.get("aperto"):
-        dv = _data(ap.get("data"))
+        dv = data(ap.get("data"))
         if _candidati_altre_cer(obs) or (inizio and dv and inizio >= dv):
             ap.update(aperto=True, turno_apertura=tick, data_apertura=_iso(inizio))
 
@@ -366,7 +360,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     fc = _d(obs.get("forecast"))
     sole = sum(numero(v, 0, 2) for g in _l(fc.get("indice_solare")) for v in _l(g)[:24])
     rec = {
-        "tick": tick, "da": _iso(inizio), "a": _iso(_data(obs.get("tick_end"))), "nostro_id": nostro,
+        "tick": tick, "da": _iso(inizio), "a": _iso(data(obs.get("tick_end"))), "nostro_id": nostro,
         "noi": {"cassa": round(numero(cer.get("cash_cents"), -1e12, 1e12) / 100, 2),
                 "debito": round(numero(cer.get("debt_cents"), 0, 1e12) / 100, 2),
                 "membri": len(presenti), "per_tipo": per_tipo,
@@ -388,14 +382,14 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
 
 
 def _fase(st: Storia, rec: dict, obs: dict, ms: dict, cfg: config.Config) -> str:
-    tick, inizio = rec["tick"], _data(rec.get("da"))
+    tick, inizio = rec["tick"], data(rec.get("da"))
     n = _n_ticks(obs, ms)
     if n and tick >= n - _turni_finali(n, cfg):
         return "finale"
     ap = st.apertura
     if not ap.get("aperto"):
         return "preparazione"
-    da = _data(ap.get("data_apertura"))
+    da = data(ap.get("data_apertura"))
     if da and inizio:
         presa = inizio < da + timedelta(days=cfg.VINCOLO_GIORNI)
     else:  # date mancanti: durata del vincolo in turni dal calendario
@@ -775,7 +769,7 @@ def mercato_aperto(obs: dict, ctx: dict) -> bool:
         obs = _d(obs)
         if _candidati_altre_cer(obs):
             return True
-        inizio = _data(obs.get("tick_start"))
+        inizio = data(obs.get("tick_start"))
         dv = _data_vincolo(obs, _match_start(ctx), _cfg(ctx))
         return bool(inizio and dv and inizio >= dv)
     except Exception:  # noqa: BLE001

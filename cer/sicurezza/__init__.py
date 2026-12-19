@@ -4,40 +4,11 @@ from __future__ import annotations
 import math
 import re
 
-CATEGORIE = ("non_impresa", "impresa")
-FASCE = 6
+from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, limite, numero
+
 RISERVA_CASSA_EUR = 1500.0  # non usiamo mai l'ultimo pezzo di fido
 MARGINE_SOCIALE = 1.05
 PERMANENZA_MAX_SE_MANCA = 0.5
-
-
-def _d(x) -> dict:
-    return x if isinstance(x, dict) else {}
-
-
-def _l(x) -> list:
-    return x if isinstance(x, list) else []
-
-
-def numero(x, lo: float = 0.0, hi: float = math.inf, default: float = 0.0) -> float:
-    if isinstance(x, bool):
-        return default
-    try:
-        v = float(x)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(v):
-        return default
-    return min(max(v, lo), hi)
-
-
-def limite(obs: dict, chiave: str, default):
-    v = _d(obs.get("limits")).get(chiave)
-    return default if v is None else v
-
-
-def candidati(obs: dict) -> list[dict]:
-    return [c for c in _l(_d(obs.get("market")).get("candidates")) if isinstance(c, dict)]
 
 
 def sociale_minimo(obs: dict) -> float:

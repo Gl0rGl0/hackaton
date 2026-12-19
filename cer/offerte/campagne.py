@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 
 from cer.offerte import valore
-from cer.sicurezza import _d, _l, numero
+from cer.comuni import _d, _l, numero
 
 log = logging.getLogger("campagne")
 

@@ -17,6 +17,7 @@ import json
 import math
 from datetime import date, timedelta
 
+from cer.comuni import _d, data
 from cer.percorsi import RADICE
 
 # Incentivo lordo per mese (€, gennaio..dicembre) portato da un membro TIPICO di ogni tipo.
@@ -101,17 +102,6 @@ def _num(x, default: float = 0.0) -> float:
     return v if math.isfinite(v) else default
 
 
-def _data(x) -> date | None:
-    try:
-        return date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
-
-
-def _d(x) -> dict:
-    return x if isinstance(x, dict) else {}
-
-
 # ------------------------------------------------------------------ calendario
 
 def periodi(ctx: dict | None, dal: date | None = None) -> list[tuple[date, date]]:
@@ -122,12 +112,12 @@ def periodi(ctx: dict | None, dal: date | None = None) -> list[tuple[date, date]
     out: list[tuple[date, date]] = []
     for p in ms.get("calendar") or []:
         p = _d(p)
-        a, b = _data(p.get("from")), _data(p.get("to"))
+        a, b = data(p.get("from")), data(p.get("to"))
         if a and b and b >= a:
             out.append((a, b))
     out.sort()
     if not out:
-        inizio = _data(ctx.get("tick_start")) or dal
+        inizio = data(ctx.get("tick_start")) or dal
         n = int(_num(ms.get("n_ticks") or ctx.get("n_ticks"), 0))
         g = int(_num(ms.get("tick_days") or ctx.get("tick_days"), 0))
         if inizio and n > 0 and g > 0:
@@ -188,7 +178,7 @@ def rapporto_taglia(profilo: dict) -> float:
 def sole_resto(dal, fine, giorni_turno: float) -> float:
     """Produzione dei giorni da `dal` a `fine` divisa per quella di un turno di `giorni_turno` giorni nel mese
     di `dal`: moltiplica i premi sull'immissione del turno per avere quelli del resto della partita."""
-    a, b = _data(dal), _data(fine)
+    a, b = data(dal), data(fine)
     if not a or not b or b < a or giorni_turno <= 0:
         return 1.0
     oggi = FORMA_SOLE[a.month - 1] * giorni_turno
@@ -217,11 +207,11 @@ def in_avanti(profilo: dict, ctx: dict) -> dict:
         p, ctx = _d(profilo), _d(ctx)
         tipo = str(p.get("tipo"))
         mensile = TABELLA_MESE.get(tipo, _RISERVA_TIPO)
-        dal = _data(p.get("dal")) or _data(ctx.get("tick_start"))
+        dal = data(p.get("dal")) or data(ctx.get("tick_start"))
         per = periodi(ctx, dal)
         if not per:
             return vuoto
-        al = _data(p.get("al"))
+        al = data(p.get("al"))
         if al:
             per = [(a, min(b, al)) for a, b in per if a <= al]
         fattore = rapporto_taglia(p) * _correzione_tariffa(p, ctx)
