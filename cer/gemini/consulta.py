@@ -12,8 +12,8 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 
 from cer import strategia
-from cer.comuni import _d, _l, numero
 from cer.cassa.disponibile import disponibile
+from cer.comuni import _d, _l, numero
 from cer.sociale.minimo import sociale_minimo
 
 from .agente_adk import MODELLO, root_agent
@@ -53,7 +53,7 @@ def riassumi(obs: dict) -> dict:
     """Riassunto già calcolato dal codice (strategia.decide deve essere girata su questa osservazione):
     numeri e codici, mai i testi liberi né le serie grezze."""
     cer = _d(obs.get("cer"))
-    info = _d(strategia._memoria.get("info"))
+    info = _d(strategia.memoria.get("info"))
     membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
     ytd = _d(cer.get("year_to_date"))
     altre = []

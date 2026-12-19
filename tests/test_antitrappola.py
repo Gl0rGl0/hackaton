@@ -6,9 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cer import comuni  # noqa: E402
-from cer import config  # noqa: E402
-from cer import sicurezza  # noqa: E402
+from cer import comuni, config, sicurezza  # noqa: E402
 
 PROVA = Path(__file__).resolve().parents[1] / "registrazioni" / "m261219-72a777"
 

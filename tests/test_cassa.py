@@ -10,15 +10,10 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-from cer.osservazione import analisi  # noqa: E402
-from cer import cassa  # noqa: E402
-from cer import comuni  # noqa: E402
-from cer import config  # noqa: E402
-from cer import contesto  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import cassa, comuni, config, contesto, mercato, sicurezza, strategia  # noqa: E402
 from cer.cassa import comune  # noqa: E402
 from cer.cassa.disponibile import disponibile  # noqa: E402
+from cer.osservazione import analisi  # noqa: E402
 from cer.sociale import puntuale  # noqa: E402
 from cer.sociale.minimo import sociale_minimo  # noqa: E402
 
@@ -118,13 +113,13 @@ class Semaforo(unittest.TestCase):
 class TettoPremi(unittest.TestCase):
     def _premi_e_acconto(self, o, ms):
         contesto.azzera()
-        strategia._memoria.clear()
+        strategia.memoria.clear()
         ctx = contesto.prepara(o, ms, CFG)
         d = strategia.decide(o, None, ctx)
         a = analisi.analizza(o, None, ctx)
-        membri = strategia._membri_attesi(a, o, ctx)
+        membri = mercato.membri_attesi(a, o, ctx)
         gm = comune.giorni_mese(comuni.data(o["tick_start"]))
-        premi = strategia.costo_listino(d["listino"], membri) / a.giorni * gm
+        premi = mercato.costo_listino(d["listino"], membri) / a.giorni * gm
         acconto = CFG.QUOTA_ACCONTO * cassa.entrata_turno(a) / a.giorni * gm
         return premi, acconto, ctx, d
 
@@ -199,7 +194,7 @@ class Robustezza(unittest.TestCase):
         from validatore import valida
         for o in fixtures.scenari() + [{}, {"tick": "x"}, {"cer": None, "tick": 3, "n_ticks": 4}]:
             contesto.azzera()
-            strategia._memoria.clear()
+            strategia.memoria.clear()
             ctx = contesto.prepara(o, None, CFG)
             self.assertNotIn("errori", ctx, ctx.get("errori"))
             for fn in (cassa.previsione, cassa.semaforo, cassa.spendibile):

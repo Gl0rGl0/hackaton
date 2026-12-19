@@ -15,10 +15,7 @@ sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
 import agente  # noqa: E402
-from cer import comuni  # noqa: E402
-from cer import contesto  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import comuni, contesto, sicurezza, strategia  # noqa: E402
 from fixtures import osservazione  # noqa: E402
 from validatore import valida as severo  # noqa: E402
 
@@ -40,7 +37,7 @@ class CatenaDiRipiego(unittest.TestCase):
         self.p_cli = mock.patch.object(agente, "client", None)
         self.p_cli.start()
         mock.patch.object(agente, "USA_GEMINI", False).start()  # mai Gemini vero nei test (.env può accenderlo)
-        strategia._memoria.clear()
+        strategia.memoria.clear()
         contesto.azzera()
 
     def tearDown(self):

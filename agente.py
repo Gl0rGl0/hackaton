@@ -13,10 +13,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from cer import comuni  # noqa: E402
-from cer import contesto  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import comuni, contesto, sicurezza, strategia  # noqa: E402
 from arena_client import ArenaClient  # noqa: E402
 
 USA_GEMINI = os.environ.get("USA_GEMINI", "0") == "1"
@@ -216,7 +213,7 @@ async def decide(obs: dict) -> dict | None:
         diario["errori"] = errori
         diario["errore"] = f"{errori[0]['punto']}: {errori[0]['errore']}"[:200]
     if base is not None:
-        info = strategia._memoria.get("info") or {}
+        info = strategia.memoria.get("info") or {}
         diario["info"] = _riduci(info)
         if info.get("manche2"):
             diario["manche2"] = _riduci(info["manche2"])

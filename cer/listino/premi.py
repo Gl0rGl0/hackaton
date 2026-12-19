@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from cer import config
+from cer import config, mercato
 from cer.cassa.comune import entrata_turno, giorni_mese, listino_obs, stato
 from cer.cassa.semaforo import semaforo
 from cer.comuni import CATEGORIE, _l, data, numero
@@ -15,22 +15,21 @@ log = logging.getLogger("cassa")
 def _riduci(listino, membri, cats, riduzione, minimo_voce) -> float:
     """Riduce il costo del listino di `riduzione` (per turno) scalando le voci delle categorie in ordine,
     mai sotto minimo_voce(cat, chiave, f, valore). Ritorna la riduzione ottenuta."""
-    from cer import strategia
     fatta = 0.0
     for cat in cats:
         resto = riduzione - fatta
         if resto <= 1e-6:
             break
         orig = {k: list(listino[cat][k]) for k in ("immissione", "prelievo")}
-        c0 = strategia.costo_listino(listino, membri, cat)
+        c0 = mercato.costo_listino(listino, membri, cat)
 
         def applica(fatt):
             for k in ("immissione", "prelievo"):
                 listino[cat][k] = [round(max(v * fatt, minimo_voce(cat, k, f, v)), 4) for f, v in enumerate(orig[k])]
-            return c0 - strategia.costo_listino(listino, membri, cat)
+            return c0 - mercato.costo_listino(listino, membri, cat)
 
         if applica(0.0) <= resto + 1e-6:
-            fatta += c0 - strategia.costo_listino(listino, membri, cat)
+            fatta += c0 - mercato.costo_listino(listino, membri, cat)
             continue
         lo, hi = 0.0, 1.0
         for _ in range(30):
@@ -57,7 +56,6 @@ def tetto_premi(listino: dict, a, obs: dict, membri, par: dict, ctx: dict, info:
 
 
 def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
-    from cer import strategia
     cfg = config.da_contesto(ctx)
     st = stato(ctx)
     tick = int(numero(obs.get("tick"), 0, 10000))
@@ -78,7 +76,7 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
     ts = data(obs.get("tick_start"))
     gm = giorni_mese(ts) if ts else 30
     acconto = cfg.QUOTA_ACCONTO * entrata_turno(a) / giorni * gm
-    costo = strategia.costo_listino(listino, membri)
+    costo = mercato.costo_listino(listino, membri)
     costo_mese = costo / giorni * gm
     sem = ctx.get("semaforo") if isinstance(ctx.get("semaforo"), dict) and ctx.get("semaforo") else semaforo(obs, ctx)
     livello = sem.get("livello", "verde")
@@ -128,7 +126,7 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
             for c in CATEGORIE:
                 for k in ("immissione", "prelievo"):
                     listino[c][k] = [round(max(v * fatt, passo(c, k, f, v)), 4) for f, v in enumerate(orig[c][k])]
-            return strategia.costo_listino(listino, membri)
+            return mercato.costo_listino(listino, membri)
 
         if applica(0.0) < costo - riduzione:
             for _ in range(30):
@@ -138,4 +136,4 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
                 else:
                     f_lo = mid
             applica(f_hi)
-    out["premi_mese_dopo"] = round(strategia.costo_listino(listino, membri) / giorni * gm, 2)
+    out["premi_mese_dopo"] = round(mercato.costo_listino(listino, membri) / giorni * gm, 2)

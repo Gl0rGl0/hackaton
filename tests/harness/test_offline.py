@@ -7,8 +7,7 @@ from pathlib import Path
 repo, cartella = Path(sys.argv[1]), Path(sys.argv[2])
 sys.path.insert(0, str(repo))
 sys.path.insert(1, str(Path(__file__).parent))
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import sicurezza, strategia  # noqa: E402
 from validatore import valida  # noqa: E402
 
 problemi = 0

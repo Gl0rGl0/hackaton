@@ -11,13 +11,11 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
+from cer import config, contesto  # noqa: E402
 from cer.offerte import campagne  # noqa: E402
-from cer import config  # noqa: E402
-from cer import contesto  # noqa: E402
 from cer.offerte import furto  # noqa: E402
 import prova_locale  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import mercato, sicurezza, strategia  # noqa: E402
 
 MANCHE1 = RADICE / "registrazioni" / "m261219-89cb5b"
 CFG = config.Config(USA_FURTO=True, USA_CAMPAGNE=True)
@@ -60,7 +58,7 @@ class OfferteReplay(unittest.TestCase):
         (off, info), obs, *_ = _scegli(0)
         bmax = obs["limits"]["bonus_max_eur"]
         per_id = {o["candidate_id"]: o["bonus_eur"] for o in off}
-        tipi = {c["id"]: c["tipo"] for c in strategia.candidati_puliti(obs)}
+        tipi = {c["id"]: c["tipo"] for c in mercato.candidati_puliti(obs)}
         industrie = [i for i, t in tipi.items() if t == "piccola_industria"]
         self.assertTrue(industrie)
         for i in industrie:
@@ -80,7 +78,7 @@ class OfferteReplay(unittest.TestCase):
     def test_turno2_industrie_sopra_soglia(self):
         (off, info), obs, listino, par, ctx = _scegli(2)
         offerti = {o["candidate_id"] for o in off}
-        ind = [c for c in strategia.candidati_puliti(obs) if c["tipo"] == "piccola_industria"]
+        ind = [c for c in mercato.candidati_puliti(obs) if c["tipo"] == "piccola_industria"]
         self.assertGreaterEqual(len(ind), 10)
         sopra = 0
         for c in ind:
@@ -102,10 +100,10 @@ class OfferteReplay(unittest.TestCase):
             (off, info), obs, listino, par, ctx = _scegli(t)
             a = _replay()[t][0]
             membri = _replay()[t][2]
-            conc = {i: (l, p) for i, l, p in strategia._listini_concorrenti(obs, obs["cer"]["id"])}
-            solare = strategia._solare_fasce(obs)
-            prof = strategia._profili_tipo(a, membri)
-            cand = {c["id"]: c for c in strategia.candidati_puliti(obs)}
+            conc = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, obs["cer"]["id"])}
+            solare = mercato.solare_fasce(obs)
+            prof = mercato.profili_tipo(a, membri)
+            cand = {c["id"]: c for c in mercato.candidati_puliti(obs)}
             mesi = a.giorni / 30.4
             for v in info["scelti"]:
                 self.assertIsNotNone(v["quota_al_membro"])
@@ -115,9 +113,9 @@ class OfferteReplay(unittest.TestCase):
                     continue
                 imm, pre = furto._kwh_candidato(c, a, solare, prof)
                 cat = c["categoria"]
-                nostro = strategia._valore_listino(listino, cat, imm, pre) + par["permanenza_eur_mese"] * mesi
+                nostro = mercato.valore_listino(listino, cat, imm, pre) + par["permanenza_eur_mese"] * mesi
                 l, p = conc[c["cer_attuale"]]
-                lui = strategia._valore_listino(l, cat, imm, pre) + p[cat] * mesi
+                lui = mercato.valore_listino(l, cat, imm, pre) + p[cat] * mesi
                 self.assertGreaterEqual(nostro + 1e-9, lui, (t, v["id"]))
                 if not c["tipo"].startswith("famiglia"):
                     self.assertGreaterEqual(nostro + 1e-9, CFG.SOGLIA_VANTAGGIO * lui, (t, v["id"]))

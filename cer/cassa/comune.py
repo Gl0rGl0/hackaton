@@ -100,7 +100,7 @@ def pavimento(ctx, giorno: date | None) -> float:
 
 
 def entrata_turno(a) -> float:
-    """Incentivo atteso nel turno (stessa formula di strategia.applica_tetti)."""
+    """Incentivo atteso nel turno (stessa formula di listino.base.applica_tetti)."""
     try:
         return max(0.0, a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1)))
     except Exception:  # noqa: BLE001

@@ -15,11 +15,8 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-from cer import config  # noqa: E402
-from cer import contesto  # noqa: E402
+from cer import config, contesto, sicurezza, strategia  # noqa: E402
 from cer.osservazione import lettura  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
 from fixtures import osservazione  # noqa: E402
 from validatore import valida as severo  # noqa: E402
 
@@ -88,7 +85,7 @@ def prova_sporche(n: int, seme: int = 11) -> dict:
         ms = MS if base.get("match_id") == "m261219-89cb5b" else None
         if i % len(basi) == 0:
             contesto.azzera()
-            strategia._memoria.clear()
+            strategia.memoria.clear()
         sporca = _sporca(base, rnd, rnd.randint(1, 25))
         grezza = copy.deepcopy(sporca)
         t0 = time.time()
@@ -132,7 +129,7 @@ class Sporche(unittest.TestCase):
         membri = o["cer"]["members"]
         o["cer"]["members"] = [dict(membri[i % len(membri)], id=f"x{i:04d}") for i in range(400)]
         contesto.azzera()
-        strategia._memoria.clear()
+        strategia.memoria.clear()
         t0 = time.time()
         d, _ = _gira(o, MS)
         self.assertLess(time.time() - t0, 1.0)

@@ -22,8 +22,10 @@ import logging
 import math
 from datetime import date
 
-from cer.offerte import valore
+from cer import config, mercato
 from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
+from cer.offerte import valore
+from cer.osservazione.analisi import PRODUTTORI
 
 log = logging.getLogger("offerte")
 
@@ -106,17 +108,16 @@ def accettazione(tipo: str, libero: bool, bonus: float, rapporto: float, soglia:
 
 def _kwh_candidato(c: dict, a, solare: list[float], profili: dict) -> tuple[list[float], list[float]]:
     """kWh immessi e prelevati nel turno, per fascia, stimati dalle dichiarazioni (sconto per tipo)."""
-    from cer import strategia
     tipo = c["tipo"]
-    produttore = tipo in strategia.PRODUTTORI and c["kwp"] > 0
+    produttore = tipo in PRODUTTORI and c["kwp"] > 0
     imm = [0.0] * FASCE
     if produttore:
         kwp = c["kwp"] * KWP_SCONTO
-        fr = strategia.FRAZIONE_IMMESSA.get(tipo, 0.6)
-        imm = [kwp * solare[f] * strategia.PR_FOTOVOLTAICO * fr for f in range(FASCE)]
+        fr = mercato.FRAZIONE_IMMESSA.get(tipo, 0.6)
+        imm = [kwp * solare[f] * mercato.PR_FOTOVOLTAICO * fr for f in range(FASCE)]
     sconto = valore.SCONTO_DICHIARAZIONI.get(tipo, 0.8)
     consumo = c["consumo_kwh"] * sconto * a.giorni / 365
-    forma = profili.get(tipo, strategia.PROFILO_CONSUMO)
+    forma = profili.get(tipo, mercato.PROFILO_CONSUMO)
     pre = [consumo * forma[f] * (0.6 if produttore else 1.0) for f in range(FASCE)]
     return imm, pre
 
@@ -144,7 +145,7 @@ def _tagli(conc: dict, tick: int, stato: dict) -> set[str]:
 
 
 def scegli(a, obs: dict, membri: list, listino: dict, par: dict, budget: float, ctx: dict) -> tuple[list, dict]:
-    """Come strategia.scegli_offerte, ma sul valore in avanti con soglia di vantaggio e tetto al membro.
+    """Come offerte.base.scegli, ma sul valore in avanti con soglia di vantaggio e tetto al membro.
     Ritorna (offerte [{"candidate_id", "bonus_eur"}], info)."""
     try:
         return _scegli(a, obs, membri, listino, par, budget, ctx if isinstance(ctx, dict) else {})
@@ -154,10 +155,9 @@ def scegli(a, obs: dict, membri: list, listino: dict, par: dict, budget: float, 
 
 
 def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
-    from cer import strategia
     if a is None or not isinstance(listino, dict) or not isinstance(par, dict):
         return [], {"errore": "dati mancanti"}
-    cfg = strategia._cfg(ctx)
+    cfg = config.da_contesto(ctx)
     obs = _d(obs)
     tick = int(numero(obs.get("tick")))
     inizio = data(obs.get("tick_start")) or date.min
@@ -170,11 +170,11 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     mesi_turno = a.giorni / 30.4
     saldi_due = min(2.0, max(1.0, mesi_rimasti))   # rate del bonus pagate nei prossimi due saldi
 
-    solare = strategia._solare_fasce(obs)
+    solare = mercato.solare_fasce(obs)
     if sum(solare) <= 0:
         solare = [x * a.giorni for x in a.kwh_per_kwp_f]
-    profili = strategia._profili_tipo(a, membri)
-    conc = {i: (l, p) for i, l, p in strategia._listini_concorrenti(obs, nostro_id)}
+    profili = mercato.profili_tipo(a, membri)
+    conc = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, nostro_id)}
     fiducia = {}
     for x in _l(_d(obs.get("market")).get("cers")):
         x = _d(x)
@@ -196,7 +196,7 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     registro = _d(ctx.get("registro"))
     gia = {m["id"] for m in a.membri}
 
-    cand = strategia.candidati_puliti(obs)
+    cand = mercato.candidati_puliti(obs)
     aperto = bool(_d(ctx.get("apertura")).get("aperto")) or any(c["cer_attuale"] for c in cand)
     fase = ctx.get("fase") or ("preparazione" if not aperto else None)
 
@@ -223,9 +223,9 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
             continue
         g = _gruppo(tipo)
         imm, pre = _kwh_candidato(c, a, solare, profili)
-        premio_turno = strategia._valore_listino(listino, cat, imm, pre)
+        premio_turno = mercato.valore_listino(listino, cat, imm, pre)
         v_nostro = premio_turno + perm * mesi_turno
-        valori_conc = {i: strategia._valore_listino(l, cat, imm, pre) + p[cat] * mesi_turno
+        valori_conc = {i: mercato.valore_listino(l, cat, imm, pre) + p[cat] * mesi_turno
                        for i, (l, p) in conc.items()}
         v_migliore = max(valori_conc.values(), default=0.0)
         fid, taglio, rapporto, r_migliore = None, False, 1.0, None

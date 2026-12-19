@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from cer import config
+from cer import config, mercato
 from cer.cassa.comune import cassa_eur, fido_eur, pavimento, stato, ultimo_turno
 from cer.cassa.previsione import previsione
 from cer.comuni import _d, _l, data, numero
@@ -187,9 +187,8 @@ def budget_offerte(obs: dict, a, par: dict, membri, listino, soc: float, perm_co
     turno; le rate delle nuove offerte (tutte accettate) non portano la cassa prudente sotto il pavimento.
     I premi si pagano col saldo: non si tolgono dalla cassa di oggi."""
     try:
-        from cer import strategia
         giorni = max(numero(getattr(a, "giorni", 1.0), 1.0, 400.0, 1.0), 1.0)
-        pre_g = strategia.costo_listino(listino, membri) / giorni
+        pre_g = mercato.costo_listino(listino, membri) / giorni
         prev = previsione(obs, ctx, premi_giorno=pre_g, sociale_turno=soc)
         sem = ctx.get("semaforo") if isinstance(ctx, dict) and isinstance(ctx.get("semaforo"), dict) else None
         if not sem:

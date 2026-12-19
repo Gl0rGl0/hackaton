@@ -666,7 +666,7 @@ def ciclo_chiuso(cartella, cfg: config.Config | None = None, scenario: Scenario 
     P = partita(cartella)
     cfg = cfg or config.C
     sc = scenario or Scenario()
-    strategia._memoria.clear()
+    strategia.memoria.clear()
     contesto.azzera()
     decisioni, par = {}, None
     soc_gioc = soc_nuovo = 0.0

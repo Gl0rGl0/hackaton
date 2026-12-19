@@ -15,8 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # per importare cer dalla cartella strumenti
-from cer.percorsi import REGISTRAZIONI as _REGISTRAZIONI  # noqa: E402
 from cer.comuni import _d, _l, numero  # noqa: E402
+from cer.percorsi import REGISTRAZIONI as _REGISTRAZIONI  # noqa: E402
 from cer.sociale.minimo import sociale_minimo  # noqa: E402
 
 QUI = Path(__file__).parent

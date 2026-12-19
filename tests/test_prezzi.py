@@ -11,13 +11,12 @@ from pathlib import Path
 RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 
-from cer.osservazione import analisi  # noqa: E402
-from cer import config  # noqa: E402
-from cer import contesto  # noqa: E402
-from cer.osservazione import meteo  # noqa: E402
+from cer import config, contesto  # noqa: E402
 from cer.listino import prezzi  # noqa: E402
+from cer.osservazione import analisi  # noqa: E402
+from cer.osservazione import meteo  # noqa: E402
 import prova_locale  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import mercato  # noqa: E402
 
 MANCHE1 = RADICE / "registrazioni" / "m261219-89cb5b"
 CFG = config.Config(USA_APERTURA=True, USA_METEO=True)
@@ -76,16 +75,16 @@ class ReplayManche1(unittest.TestCase):
         ok = tot = turni_ok = turni = 0
         for obs, d in zip(self.oss[2:], self.r["decisioni"][2:]):
             a = analisi.analizza(obs)
-            membri = strategia._membri_attesi(a, obs, {"cfg": CFG})
-            conc = strategia._listini_concorrenti(obs, obs["cer"]["id"])
+            membri = mercato.membri_attesi(a, obs, {"cfg": CFG})
+            conc = mercato.listini_concorrenti(obs, obs["cer"]["id"])
             mesi = a.giorni / 30.4
             k = n = 0
             for m in membri:
                 if m["tipo"] != "piccola_industria":
                     continue
-                vn = (strategia._valore_listino(d["listino"], "impresa", m["imm"], m["pre"])
+                vn = (mercato.valore_listino(d["listino"], "impresa", m["imm"], m["pre"])
                       + d["permanenza"]["impresa_eur_mese"] * mesi)
-                vc = max((strategia._valore_listino(lst, "impresa", m["imm"], m["pre"]) + p["impresa"] * mesi
+                vc = max((mercato.valore_listino(lst, "impresa", m["imm"], m["pre"]) + p["impresa"] * mesi
                           for _, lst, p in conc), default=0.0)
                 n += 1
                 k += vn >= CFG.MARGINE_RETENTION * vc - 1e-6

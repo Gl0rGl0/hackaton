@@ -23,11 +23,9 @@ RADICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADICE))
 sys.path.insert(1, str(RADICE / "tests" / "harness"))
 
-from cer import config  # noqa: E402
-from cer import contesto  # noqa: E402
+from cer import config, contesto  # noqa: E402
 import prova_locale  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import sicurezza, strategia  # noqa: E402
 from fixtures import scenari as fixtures_scenari  # noqa: E402
 from validatore import valida as valida_severo  # noqa: E402
 
@@ -113,7 +111,7 @@ class Fixtures(unittest.TestCase):
 
     def _controlla(self, nome_cfg: str):
         cfg = CONFIG[nome_cfg]
-        strategia._memoria.clear()
+        strategia.memoria.clear()
         contesto.azzera()
         problemi = []
         for obs in fixtures_scenari():
@@ -168,7 +166,7 @@ class Tempi(unittest.TestCase):
             self.skipTest("manca la manche 1")
         cfg = CONFIG[nome_cfg]
         ms = json.loads((MANCHE_1 / "match_start.json").read_text())
-        strategia._memoria.clear()
+        strategia.memoria.clear()
         contesto.azzera()
         peggiore = 0.0
         for _ in range(2):  # la seconda volta con la memoria del turno prima

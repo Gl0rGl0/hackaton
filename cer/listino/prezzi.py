@@ -20,7 +20,7 @@ import dataclasses
 import math
 import statistics
 
-from cer import config
+from cer import config, mercato
 from cer.comuni import CATEGORIE, FASCE, _d, _l, limite, numero
 
 EPS = 1e-4
@@ -90,11 +90,10 @@ def _valore(lst: dict, cat: str, imm, pre) -> float:
 # ------------------------------------------------------------------ concorrenti (mediana di 2 turni)
 
 def _concorrenti(obs: dict, ctx: dict) -> list[tuple[list[dict], list[dict]]]:
-    from cer import strategia
     st = _stato(ctx)
     tick = _tick(obs)
     storia = st.setdefault("C_conc", {})
-    oggi = {i: (l, p) for i, l, p in strategia._listini_concorrenti(obs, _d(obs.get("cer")).get("id"))}
+    oggi = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, _d(obs.get("cer")).get("id"))}
     storia[tick] = oggi
     for t in [t for t in storia if t < tick - 3]:
         del storia[t]
@@ -168,12 +167,11 @@ def _con_livello(lst: dict, cat: str, fasce, livello: float, canale: str = "prel
 
 def _partenza(listino, a, obs, membri, ic, cfg) -> None:
     """C5: fino all'apertura premi attesi del turno entro QUOTA_PARTENZA dell'acconto atteso."""
-    from cer import strategia
     if membri:
         premi = sum(_valore(listino, m["cat"], m["imm"], m["pre"]) for m in membri)
         entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
     else:  # primo turno, nessuna serie: immissione stimata dagli impianti e dal sole previsto, tutta condivisa
-        sole = strategia._solare_fasce(obs)
+        sole = mercato.solare_fasce(obs)
         premi, imm_tot = 0.0, 0.0
         for m in _l(_d(obs.get("cer")).get("members")):
             m = _d(m)
@@ -181,8 +179,8 @@ def _partenza(listino, a, obs, membri, ic, cfg) -> None:
             if kwp <= 0:
                 continue
             cat = "impresa" if m.get("category") == "impresa" else "non_impresa"
-            fr = strategia.FRAZIONE_IMMESSA.get(str(m.get("type")), 0.6)
-            imm = [kwp * fr * strategia.PR_FOTOVOLTAICO * sole[f] for f in range(FASCE)]
+            fr = mercato.FRAZIONE_IMMESSA.get(str(m.get("type")), 0.6)
+            imm = [kwp * fr * mercato.PR_FOTOVOLTAICO * sole[f] for f in range(FASCE)]
             premi += sum(listino[cat]["immissione"][f] * imm[f] for f in range(FASCE))
             imm_tot += sum(imm[f] * min(1.0, a.m_imm[f]) for f in range(FASCE))
         entrata = a.tariffa * imm_tot
@@ -244,7 +242,6 @@ def _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic) -> None:
     mesi = a.giorni / 30.4
     R = max(1, a.turni_rimasti)
     Q = cfg.QUOTA_MAX_AL_MEMBRO
-    from cer import strategia
     cand = []
     for m in membri:
         if m["cat"] != "non_impresa" or m["bloccato"]:
@@ -253,7 +250,7 @@ def _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic) -> None:
         if v_l < 1e-6:
             continue
         inc = _avanti(m, a, obs, ctx)
-        margine = inc - (v_l + perm * mesi + strategia.GESTIONE_PER_MEMBRO) * R
+        margine = inc - (v_l + perm * mesi + mercato.GESTIONE_PER_MEMBRO) * R
         if margine <= 0:
             continue
         target = M * _valore_conc(conc, "non_impresa", m["imm"], m["pre"], mesi)

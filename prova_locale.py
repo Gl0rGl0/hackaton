@@ -25,9 +25,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from cer import comuni  # noqa: E402
-from cer import sicurezza  # noqa: E402
-from cer import strategia  # noqa: E402
+from cer import comuni, sicurezza, strategia  # noqa: E402
 
 
 def cartella_da_usare(args: list[str]) -> Path:
@@ -70,7 +68,7 @@ def replay_fedele(cartella: Path, spento: bool = False, verboso: bool = True, ct
     con gli interruttori di config). Ritorna {"uguali", "totale", "differenze", "decisioni", "tempi"}."""
     from cer import config
     from cer import contesto
-    strategia._memoria.clear()
+    strategia.memoria.clear()
     contesto.azzera()
     cfg = config.Config() if spento else config.ricarica()
     ms_file = cartella / "match_start.json"
@@ -141,7 +139,7 @@ async def main() -> None:
         d = sicurezza.valida(d, obs, note)
         dt = time.time() - t0
         precedente = d
-        info = strategia._memoria.get("info", {})
+        info = strategia.memoria.get("info", {})
         cassa = comuni.numero(obs.get("cer", {}).get("cash_cents"), -1e12) / 100
         lst = d["listino"]
         print(f"{f.stem} ({dt:.2f}s) cassa {cassa:8.0f} €  tariffa {info.get('tariffa')}  fase2 {info.get('fase2')}"

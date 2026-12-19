@@ -30,8 +30,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from cer import config
-from cer.percorsi import REGISTRAZIONI
 from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
+from cer.percorsi import REGISTRAZIONI
 
 log = logging.getLogger("storia")
 
@@ -40,7 +40,7 @@ NOME_FILE = "storia.json"
 VERSIONE = 1
 
 # Profili di riferimento per confrontare listini (quota dei kWh per fascia 0-4 ... 20-24). Sono forme, non
-# misure di uno scenario: consumo di un'azienda (lo stesso profilo di riserva di strategia.PROFILO_CONSUMO)
+# misure di uno scenario: consumo di un'azienda (lo stesso profilo di riserva di mercato.PROFILO_CONSUMO)
 # e immissione solare.
 PROFILO_CONSUMO = (0.12, 0.13, 0.19, 0.19, 0.18, 0.19)
 PROFILO_SOLARE = (0.0, 0.05, 0.40, 0.42, 0.13, 0.0)

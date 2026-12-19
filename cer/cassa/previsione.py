@@ -16,20 +16,19 @@ import logging
 import math
 from datetime import date, timedelta
 
-from cer import config
+from cer import config, mercato
 from cer.cassa.comune import (calendario, cassa_eur, entrata_turno, fine_mesi, giorni_mese, listino_obs, n_ticks,
                               pavimento, stato)
 from cer.comuni import FASCE, _d, _l, data, numero
+from cer.osservazione import analisi
 from cer.sociale.minimo import sociale_minimo
 
 log = logging.getLogger("cassa")
 
 
 def _membri_attesi(obs, ctx):
-    from cer.osservazione import analisi
-    from cer import strategia
     a = analisi.analizza(obs, None, ctx)
-    return a, strategia._membri_attesi(a, obs, ctx)
+    return a, mercato.membri_attesi(a, obs, ctx)
 
 
 def _tassi(obs, ctx) -> dict:
@@ -45,12 +44,11 @@ def _tassi(obs, ctx) -> dict:
     quota_imm = 0.5
     giorni = 1.0
     try:
-        from cer import strategia
         a, membri = _membri_attesi(obs, ctx)
         giorni = max(a.giorni, 1.0)
         inc_g = entrata_turno(a) / giorni
         lst = listino_obs(obs)
-        tot = strategia.costo_listino(lst, membri)
+        tot = mercato.costo_listino(lst, membri)
         pre_g = tot / giorni
         imm = sum(lst[m["cat"]]["immissione"][f] * m["imm"][f] for m in membri for f in range(FASCE))
         if tot > 0:
