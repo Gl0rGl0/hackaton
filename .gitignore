@@ -8,3 +8,4 @@ __pycache__/
 misure_gemini.jsonl
 registrazioni/prova_sintetica/
 log/
+.DS_Store
