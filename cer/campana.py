@@ -14,154 +14,226 @@ from __future__ import annotations
 import calendar
 import heapq
 import logging
+from dataclasses import dataclass
 from datetime import date, timedelta
 
-from cer.comuni import FASCE, _d, _l, data
-from cer.osservazione.analisi import ORE_FASCIA
+from cer.comuni import FASCE, come_dict, come_lista, data
+from cer.osservazione.analisi import ORE_FASCIA, ORE_GIORNO, Analisi
 from cer.osservazione.meteo import forma
 
 log = logging.getLogger("campana")
-ORE = 24
+
+TARATURA_MIN, TARATURA_MAX = 0.4, 1.2
+CONDIVISA_MINIMA_PER_TARARE_KWH = 1   # sotto questa stima non c'è abbastanza energia per tarare
+COSTO_MINIMO_PER_RAPPORTO_EUR = 1.0   # nel valore per euro un costo sotto 1 € conta come 1 €
+TOLLERANZA = 1e-9
 
 
-def _segmenti(dal: date, al: date) -> list[tuple[int, float]]:
-    """[(giorni, giorno dell'anno di metà segmento)] per ogni mese fra dal e al compresi."""
-    out, d = [], dal
-    while d <= al:
-        fine = min(al, d.replace(day=calendar.monthrange(d.year, d.month)[1]))
-        giorni = (fine - d).days + 1
-        meta = d + timedelta(days=giorni // 2)
-        out.append((giorni, meta.timetuple().tm_yday))
-        d = fine + timedelta(days=1)
-    return out
+def _mesi_fra(dal: date, al: date) -> list[tuple[int, int]]:
+    """[(giorni, giorno dell'anno di metà periodo)] per ogni mese (o pezzo di mese) fra dal e al compresi."""
+    periodi, inizio = [], dal
+    while inizio <= al:
+        fine_mese = inizio.replace(day=calendar.monthrange(inizio.year, inizio.month)[1])
+        fine = min(al, fine_mese)
+        giorni = (fine - inizio).days + 1
+        meta = inizio + timedelta(days=giorni // 2)
+        periodi.append((giorni, meta.timetuple().tm_yday))
+        inizio = fine + timedelta(days=1)
+    return periodi
 
 
 class Campana:
-    """mesi: [(giorni, fattore solare)]; imm24/pre24: kWh medi per ora del giorno (sole di riferimento)."""
+    """L'energia che la comunità condivide da qui a fine partita.
+    immissione, prelievo: kWh medi per ora del giorno (24 valori), l'immissione col sole di riferimento;
+    mesi: [(giorni, fattore solare)] per ogni mese rimasto, col fattore che riporta l'immissione al sole del mese;
+    taratura: correzione dal minimo dei profili medi al condiviso orario vero."""
 
-    def __init__(self, imm24: list[float], pre24: list[float], mesi: list[tuple[int, float]], taratura: float = 1.0):
-        self.imm = list(imm24)
-        self.pre = list(pre24)
+    def __init__(self, immissione: list[float], prelievo: list[float], mesi: list[tuple[int, float]],
+                 taratura: float = 1.0):
+        self.immissione = list(immissione)
+        self.prelievo = list(prelievo)
         self.mesi = list(mesi)
         self.taratura = taratura
 
     def copia(self) -> Campana:
-        return Campana(self.imm, self.pre, self.mesi, self.taratura)
+        return Campana(self.immissione, self.prelievo, self.mesi, self.taratura)
 
-    def _c(self, di=None, dp=None) -> float:
-        tot = 0.0
-        for giorni, s in self.mesi:
-            g = 0.0
-            for h in range(ORE):
-                i = (self.imm[h] + (di[h] if di else 0.0)) * s
-                p = self.pre[h] + (dp[h] if dp else 0.0)
-                g += i if i < p else p
-            tot += giorni * g
-        return tot * self.taratura
+    def _condivisa(self, immissione_in_piu: list[float] | None = None,
+                   prelievo_in_piu: list[float] | None = None) -> float:
+        """kWh condivisi fino a fine partita, con l'energia in più (kWh per ora del giorno) di chi entrasse."""
+        totale = 0.0
+        for giorni, fattore_solare in self.mesi:
+            condivisa_giorno = 0.0
+            for ora in range(ORE_GIORNO):
+                immessa_in_piu = immissione_in_piu[ora] if immissione_in_piu else 0.0
+                prelevata_in_piu = prelievo_in_piu[ora] if prelievo_in_piu else 0.0
+                immessa = (self.immissione[ora] + immessa_in_piu) * fattore_solare
+                prelevata = self.prelievo[ora] + prelevata_in_piu
+                condivisa_giorno += immessa if immessa < prelevata else prelevata
+            totale += giorni * condivisa_giorno
+        return totale * self.taratura
 
     def valore(self) -> float:
-        return self._c()
+        """kWh condivisi fino a fine partita dalla comunità com'è."""
+        return self._condivisa()
 
-    def delta(self, di: list[float], dp: list[float], base: float | None = None) -> float:
-        """kWh condivisi in più fino a fine partita se entra chi immette di e preleva dp (kWh/ora del giorno)."""
-        return self._c(di, dp) - (self.valore() if base is None else base)
+    def delta(self, immissione_oraria: list[float], prelievo_orario: list[float],
+              valore_attuale: float | None = None) -> float:
+        """kWh condivisi in più fino a fine partita se entra chi immette e preleva i kWh dati (per ora del giorno).
+        valore_attuale: il valore() di adesso, se chi chiama lo ha già calcolato."""
+        prima = self.valore() if valore_attuale is None else valore_attuale
+        return self._condivisa(immissione_oraria, prelievo_orario) - prima
 
-    def aggiungi(self, di: list[float], dp: list[float], peso: float = 1.0) -> None:
-        self.imm = [a + peso * b for a, b in zip(self.imm, di)]
-        self.pre = [a + peso * b for a, b in zip(self.pre, dp)]
+    def aggiungi(self, immissione_oraria: list[float], prelievo_orario: list[float], peso: float = 1.0) -> None:
+        """Fa entrare nella comunità chi immette e preleva i kWh dati, pesato (per esempio con la probabilità
+        che accetti)."""
+        self.immissione = [nostra + peso * sua for nostra, sua in zip(self.immissione, immissione_oraria)]
+        self.prelievo = [nostro + peso * suo for nostro, suo in zip(self.prelievo, prelievo_orario)]
 
     def deficit(self) -> dict:
         """kWh mancanti fino a fine partita: immissione scoperta (prelievo in eccesso) e prelievo scoperto."""
-        manca_imm = manca_pre = 0.0
-        for giorni, s in self.mesi:
-            for h in range(ORE):
-                i, p = self.imm[h] * s, self.pre[h]
-                manca_imm += giorni * max(0.0, p - i)
-                manca_pre += giorni * max(0.0, i - p)
-        return {"immissione": round(manca_imm), "prelievo": round(manca_pre)}
+        manca_immissione = manca_prelievo = 0.0
+        for giorni, fattore_solare in self.mesi:
+            for ora in range(ORE_GIORNO):
+                immessa, prelevata = self.immissione[ora] * fattore_solare, self.prelievo[ora]
+                manca_immissione += giorni * max(0.0, prelevata - immessa)
+                manca_prelievo += giorni * max(0.0, immessa - prelevata)
+        return {"immissione": round(manca_immissione), "prelievo": round(manca_prelievo)}
 
 
-def da_analisi(a, obs: dict, ctx: dict | None) -> Campana | None:
-    """Campana della comunità attuale, dal turno osservato fino all'ultimo giorno della partita."""
-    profili = [p for p in a.profili.values() if p.ore]
+def _serie_della_comunita(analisi: Analisi) -> tuple[list[float], list[float]] | None:
+    """(immissione, prelievo) della comunità per ogni ora del turno osservato: la somma delle serie orarie dei
+    membri. None se nessun membro ha una serie."""
+    profili = [profilo for profilo in analisi.profili.values() if profilo.serie_oraria]
     if not profili:
         return None
-    n_ore = max(len(p.ore) for p in profili)
-    imm_h, pre_h = [0.0] * n_ore, [0.0] * n_ore
-    for p in profili:
-        for h, (i, q) in enumerate(p.ore[:n_ore]):
-            imm_h[h] += i
-            pre_h[h] += q
-    giorni_oss = n_ore / ORE
-    if giorni_oss < 1:
+    ore = max(len(profilo.serie_oraria) for profilo in profili)
+    immissione, prelievo = [0.0] * ore, [0.0] * ore
+    for profilo in profili:
+        for ora, (immessa, prelevata) in enumerate(profilo.serie_oraria[:ore]):
+            immissione[ora] += immessa
+            prelievo[ora] += prelevata
+    return immissione, prelievo
+
+
+def _giorno_medio(serie: list[float]) -> list[float]:
+    """Media per ora del giorno (24 valori) di una serie oraria che parte dall'ora 0."""
+    somma, quante = [0.0] * ORE_GIORNO, [0] * ORE_GIORNO
+    for ora, kwh in enumerate(serie):
+        somma[ora % ORE_GIORNO] += kwh
+        quante[ora % ORE_GIORNO] += 1
+    return [kwh / n if n else 0.0 for kwh, n in zip(somma, quante)]
+
+
+def _ultimo_giorno_di_partita(ctx: dict | None, fine_turno: date) -> date:
+    """L'ultimo giorno del calendario della partita; se manca (o è già passato) il 31 dicembre."""
+    calendario = [turno for turno in come_lista(come_dict(come_dict(ctx).get("match_start")).get("calendar"))
+                  if isinstance(turno, dict)]
+    if calendario:
+        ultimo = data(calendario[-1].get("to"))
+        if ultimo and ultimo >= fine_turno:
+            return ultimo
+    return date(fine_turno.year, 12, 31)
+
+
+def da_analisi(analisi: Analisi, obs: dict, ctx: dict | None) -> Campana | None:
+    """Campana della comunità attuale, dal turno osservato fino all'ultimo giorno della partita. None se mancano
+    i dati per costruirla (serie orarie, date del turno) o se la partita è finita."""
+    serie = _serie_della_comunita(analisi)
+    if serie is None:
         return None
-    imm24, pre24, conta = [0.0] * ORE, [0.0] * ORE, [0] * ORE
-    for h in range(n_ore):
-        imm24[h % ORE] += imm_h[h]
-        pre24[h % ORE] += pre_h[h]
-        conta[h % ORE] += 1
-    imm24 = [x / c if c else 0.0 for x, c in zip(imm24, conta)]
-    pre24 = [x / c if c else 0.0 for x, c in zip(pre24, conta)]
-    vero = sum(min(i, q) for i, q in zip(imm_h, pre_h))
-    stimato = giorni_oss * sum(min(i, q) for i, q in zip(imm24, pre24))
-    taratura = min(1.2, max(0.4, vero / stimato)) if stimato > 1 else 1.0
+    immissione, prelievo = serie
+    giorni_osservati = len(immissione) / ORE_GIORNO
+    if giorni_osservati < 1:
+        return None
+    immissione_media, prelievo_medio = _giorno_medio(immissione), _giorno_medio(prelievo)
+    condivisa_vera = sum(min(immessa, prelevata) for immessa, prelevata in zip(immissione, prelievo))
+    condivisa_dalle_medie = giorni_osservati * sum(
+        min(immessa, prelevata) for immessa, prelevata in zip(immissione_media, prelievo_medio))
+    taratura = 1.0
+    if condivisa_dalle_medie > CONDIVISA_MINIMA_PER_TARARE_KWH:
+        taratura = min(TARATURA_MAX, max(TARATURA_MIN, condivisa_vera / condivisa_dalle_medie))
 
     fine_turno = data(obs.get("tick_end"))
     if fine_turno is None:
         return None
-    fine = date(fine_turno.year, 12, 31)
-    cal = [c for c in _l(_d(_d(ctx).get("match_start")).get("calendar")) if isinstance(c, dict)]
-    if cal:
-        ultimo = data(cal[-1].get("to"))
-        if ultimo and ultimo >= fine_turno:
-            fine = ultimo
+    fine_partita = _ultimo_giorno_di_partita(ctx, fine_turno)
     # sole di riferimento: metà del turno osservato (quello prima di tick_start)
-    inizio = data(obs.get("tick_start")) or fine_turno
-    rif = forma((inizio - timedelta(days=max(1, int(giorni_oss / 2)))).timetuple().tm_yday)
-    dal = fine_turno + timedelta(days=1)
-    mesi = [(g, forma(doy) / rif) for g, doy in _segmenti(dal, fine)] if dal <= fine else []
+    inizio_turno = data(obs.get("tick_start")) or fine_turno
+    meta_turno_osservato = inizio_turno - timedelta(days=max(1, int(giorni_osservati / 2)))
+    sole_di_riferimento = forma(meta_turno_osservato.timetuple().tm_yday)
+    domani = fine_turno + timedelta(days=1)
+    if domani > fine_partita:
+        return None
+    mesi = [(giorni, forma(giorno_dell_anno) / sole_di_riferimento)
+            for giorni, giorno_dell_anno in _mesi_fra(domani, fine_partita)]
     if not mesi:
         return None
-    return Campana(imm24, pre24, mesi, taratura)
+    return Campana(immissione_media, prelievo_medio, mesi, taratura)
 
 
 def orario(per_fascia: list[float], giorni: float) -> list[float]:
     """kWh per fascia nel turno → kWh per ora del giorno (uniformi dentro la fascia)."""
-    g = max(giorni, 1.0)
-    return [per_fascia[h // ORE_FASCIA] / (g * ORE_FASCIA) for h in range(ORE)] if len(per_fascia) >= FASCE else [0.0] * ORE
+    if len(per_fascia) < FASCE:
+        return [0.0] * ORE_GIORNO
+    giorni = max(giorni, 1.0)
+    return [per_fascia[ora // ORE_FASCIA] / (giorni * ORE_FASCIA) for ora in range(ORE_GIORNO)]
 
 
-def scegli_greedy(camp: Campana, voci: dict, budget: float, max_n: int) -> list[str]:
-    """Greedy pigro sul guadagno marginale della campana (la funzione è concava: i guadagni scendono soltanto).
-    voci[id] = {"di", "dp", "p", "costo", "peso"}: valore = p × peso × ΔC. Due ordini (valore, valore per euro),
-    vince quello con più valore, come lo zaino della manche 1."""
-    def corri(per_euro: bool) -> tuple[list[str], float]:
-        c = camp.copia()
-        base = c.valore()
-        coda = []
-        for cid, v in voci.items():
-            g = v["p"] * v["peso"] * c.delta(v["di"], v["dp"], base)
-            if g > 0:
-                heapq.heappush(coda, (-(g / max(v["costo"], 1.0) if per_euro else g), cid, g))
+@dataclass
+class Voce:
+    """Un candidato a cui si può fare un'offerta, visto dalla campana."""
+    immissione_oraria: list[float]   # kWh per ora del giorno che porterebbe
+    prelievo_orario: list[float]
+    p_accetta: float                 # probabilità che accetti
+    costo: float                     # € attesi dell'offerta
+    peso: float = 1.0                # moltiplica il valore (1 = pieno)
+
+
+def scegli_greedy(campana: Campana, voci: dict[str, Voce], budget: float, max_n: int) -> list[str]:
+    """Gli id scelti con un greedy pigro sul guadagno marginale della campana (la funzione è concava: i guadagni
+    scendono soltanto). Il guadagno di una voce è p_accetta × peso × ΔC. Due ordini (guadagno, guadagno per
+    euro), vince quello con più valore, come lo zaino della manche 1."""
+
+    def scegli_in_ordine(per_euro: bool) -> tuple[list[str], float]:
+        comunita = campana.copia()
+        valore_attuale = comunita.valore()
+
+        def guadagno(voce: Voce) -> float:
+            """kWh condivisi attesi in più con la comunità di adesso."""
+            return voce.p_accetta * voce.peso * comunita.delta(voce.immissione_oraria, voce.prelievo_orario,
+                                                               valore_attuale)
+
+        def punteggio(voce: Voce, kwh: float) -> float:
+            return kwh / max(voce.costo, COSTO_MINIMO_PER_RAPPORTO_EUR) if per_euro else kwh
+
+        coda = []  # heap di (−punteggio, id, guadagno): in cima la voce che al momento del calcolo valeva di più
+        for id_candidato, voce in voci.items():
+            kwh = guadagno(voce)
+            if kwh > 0:
+                heapq.heappush(coda, (-punteggio(voce, kwh), id_candidato, kwh))
         scelti, spesa, totale = [], 0.0, 0.0
         while coda and len(scelti) < max_n:
-            _neg, cid, _g = heapq.heappop(coda)
-            v = voci[cid]
-            if spesa + v["costo"] > budget + 1e-9:
+            _, id_candidato, _ = heapq.heappop(coda)
+            voce = voci[id_candidato]
+            if spesa + voce.costo > budget + TOLLERANZA:
                 continue
-            g = v["p"] * v["peso"] * c.delta(v["di"], v["dp"], base)   # guadagno con la comunità di adesso
-            score = g / max(v["costo"], 1.0) if per_euro else g
-            if coda and score < -coda[0][0] - 1e-9:
-                if g > 0:
-                    heapq.heappush(coda, (-score, cid, g))
+            # il guadagno in coda può essere vecchio: si ricalcola, e se ora un'altra voce vale di più si rimette
+            # questa in coda col valore aggiornato
+            kwh = guadagno(voce)
+            punti = punteggio(voce, kwh)
+            if coda and punti < -coda[0][0] - TOLLERANZA:
+                if kwh > 0:
+                    heapq.heappush(coda, (-punti, id_candidato, kwh))
                 continue
-            if g <= 0:
+            if kwh <= 0:
                 continue
-            scelti.append(cid)
-            spesa += v["costo"]
-            totale += g
-            c.aggiungi(v["di"], v["dp"], v["p"])
-            base = c.valore()
+            scelti.append(id_candidato)
+            spesa += voce.costo
+            totale += kwh
+            comunita.aggiungi(voce.immissione_oraria, voce.prelievo_orario, voce.p_accetta)
+            valore_attuale = comunita.valore()
         return scelti, totale
-    a, b = corri(False), corri(True)
-    return (a if a[1] >= b[1] else b)[0]
+
+    per_guadagno, per_guadagno_al_costo = scegli_in_ordine(False), scegli_in_ordine(True)
+    return (per_guadagno if per_guadagno[1] >= per_guadagno_al_costo[1] else per_guadagno_al_costo)[0]

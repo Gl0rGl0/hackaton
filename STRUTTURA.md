@@ -35,12 +35,12 @@ riserva (nessuna spesa, solo il minimo sociale). Il turno non si perde mai.
 | Cartella / modulo | Cosa fa |
 | --- | --- |
 | `cer/config.py` | Config tipizzata (dataclass immutabile) con gli interruttori `USA_*` e i valori, letti da `.env`. `da_contesto(ctx)` e `interruttore(ctx, nome)` la leggono dal contesto del turno |
-| `cer/comuni.py` | Accesso difensivo ai dati (`_d`, `_l`, `numero`, `data`, `limite`, `candidati`), `CATEGORIE`, `FASCE` |
+| `cer/comuni.py` | Accesso difensivo ai dati (`come_dict`, `come_lista`, `numero`, `data`, `limite`, `candidati`), `CATEGORIE`, `FASCE` |
 | `cer/percorsi.py` | Cartella del repo e di `registrazioni/` |
 | `cer/contesto.py` | Prepara il contesto del turno (ctx) e lo aggiorna dopo la decisione |
 | `cer/turno.py` | `Agente`: catena di ripiego, Gemini, diario, eventi dell'arena |
 | `cer/registrazione.py` | `Registro` dei file della partita, versione del codice, riduzione del diario |
-| `cer/mercato.py` | Membri attesi, candidati puliti, listini dei concorrenti, costo del listino, costanti fisiche |
+| `cer/mercato.py` | Membri attesi, candidati puliti e stima della loro energia (`energia_candidato`), listini dei concorrenti, costo e valore di un listino, costanti fisiche |
 | **osservazione e pulizia** | |
 | `cer/osservazione/analisi.py` | Serie orarie pulite, kWh per fascia, tariffa, valore marginale del kWh |
 | `cer/osservazione/lettura.py` | Lettura robusta dell'osservazione e limiti uniti a `match_start` (`USA_LETTURA`) |
@@ -102,7 +102,7 @@ resto, per esempio un tetto premi più largo:
 import dataclasses
 from cer.strategia import politiche
 
-def tetto_premi_largo(listino, a, obs, membri, par, ctx, info):
+def tetto_premi_largo(listino, analisi, obs, membri, par, ctx, info):
     ...  # modifica il listino sul posto
 
 AGGRESSIVA = dataclasses.replace(politiche.MANCHE_1, tetto_premi=tetto_premi_largo, nome="aggressiva")
@@ -119,7 +119,9 @@ I livelli dei premi stanno invece in `config.py` (`PREMI_SU_ACCONTO`, `PREMI_SU_
   100% su tutte le partite, tempo per decisione.
 - `tests/test_politiche.py`: composizione delle politiche, politiche passate nel contesto.
 - `strumenti/equivalenza.py`: per un refactoring, decisioni e diari identici byte per byte fra due versioni su
-  tutte le partite registrate, con interruttori spenti, accesi e misti.
+  tutte le partite registrate, con interruttori spenti, accesi, misti e con `STRATEGIA=finale`. Oltre al replay
+  e all'agente intero confronta i quattro piani della finale a rotazione, i riassunti per l'LLM e i conti del
+  libro di cassa. L'ultima riga deve dire `file diversi 0, errori severi 0`.
 
 ```bash
 git worktree add /tmp/prima main
@@ -127,6 +129,28 @@ git worktree add /tmp/prima main
 .venv/bin/python strumenti/equivalenza.py impronta . /tmp/imp_dopo
 .venv/bin/python strumenti/equivalenza.py confronta /tmp/imp_prima /tmp/imp_dopo
 ```
+
+## Convenzioni del codice
+
+Il codice si legge senza glossario: nomi per esteso, in italiano, e funzioni brevi con una riga che dice cosa
+ritornano. Le poche sigle rimaste sono quelle del progetto e valgono ovunque:
+
+| Nome | Cos'è |
+| --- | --- |
+| `obs` | L'osservazione del turno, così come arriva dall'arena |
+| `ctx` | Il contesto del turno preparato da `cer/contesto.py` (config, storia, meteo, cassa prevista, stato) |
+| `cfg` | La `Config` (interruttori e valori) |
+| `par` | I parametri della strategia validati (`cer/strategia/parametri.py`) |
+| `info` | Il riepilogo del turno che finisce nel diario; le sue chiavi (`m_imm`, `k_pre`...) sono un formato su file e non si rinominano |
+| `analisi` | L'`Analisi` del turno osservato (`cer/osservazione/analisi.py`) |
+
+Altre regole seguite ovunque:
+
+- energia per fascia: liste di 6 valori (fasce di 4 ore), sempre nei due canali `immissione` e `prelievo`;
+- un numero che ha un significato ha un nome (costante in testa al modulo, con l'unità: `_EUR`, `_KWH`, `_GIORNI`);
+- chi stima l'energia di un candidato usa `mercato.energia_candidato`, chi confronta due listini
+  `mercato.valore_listino`: le formule stanno in un posto solo;
+- ogni modifica che non deve cambiare il comportamento si verifica con `strumenti/equivalenza.py` (sopra).
 
 ## Strategia della manche finale (`STRATEGIA=finale`)
 

@@ -2,6 +2,10 @@
 
 Le serie `last_tick_kwh` sono sporche (misurato sulla prova del 19/12): -9999, 'NaN', 'n/d', virgole
 decimali ('5,51'), ore duplicate, valori in Wh invece di kWh (x1000), flag di qualità non affidabili.
+
+Il risultato è un'`Analisi`: per ogni membro un `Profilo` pulito e, per la comunità, i kWh immessi, prelevati e
+condivisi in ognuna delle sei fasce di quattro ore, più il *valore marginale* di ogni fascia, cioè la frazione
+di un kWh in più (immesso o prelevato) che verrebbe condivisa. Su questi numeri si costruiscono listino e offerte.
 """
 from __future__ import annotations
 
@@ -9,11 +13,14 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-from cer.comuni import FASCE, _d, _l, numero
+from cer.comuni import FASCE, come_dict, come_lista, numero
 
-ORE_FASCIA = 24 // FASCE
+ORE_GIORNO = 24
+ORE_FASCIA = ORE_GIORNO // FASCE
+FASCE_DI_GIORNO = (2, 3)  # le fasce 8-12 e 12-16, quelle del sole
 TARIFFA_DEFAULT = 0.20  # €/kWh condiviso, misurata sulla prova
 TARIFFA_MIN, TARIFFA_MAX = 0.08, 0.30
+CONDIVISA_MINIMA_PER_TARIFFA_KWH = 200   # sotto questa energia condivisa il rapporto incentivo/kWh non è affidabile
 
 # tetti di plausibilità per i dati dichiarati dai candidati (le dichiarazioni sono gonfiate o sbagliate)
 KWP_MAX_TIPO = {
@@ -32,7 +39,31 @@ PRE_ORARIO_MAX = {
     "pmi_consumatrice": 150.0, "pmi_prosumer": 150.0,
     "piccola_industria": 2500.0, "produttore_immissione_totale": 10.0,
 }
+PRE_ORARIO_MAX_TIPO_IGNOTO = 2500.0
 PRODUTTORI = ("famiglia_prosumer", "pmi_prosumer", "piccola_industria", "produttore_immissione_totale")
+
+# ---- pulizia delle serie orarie ----
+KWP_MAX_MEMBRO = 5000
+BATTERIA_MAX_KWH = 5000
+ORE_SERIE_MAX = ORE_GIORNO * 400
+IMMISSIONE_PER_KWP_MAX = 1.1        # kWh immessi in un'ora per kWp installato, al massimo
+IMMISSIONE_SENZA_IMPIANTO_KWH = 0.5  # senza impianto può immettere solo da batteria
+IMMISSIONE_PER_KWH_BATTERIA = 0.6   # kWh immessi in un'ora per kWh di batteria, al massimo
+WH_PER_KWH = 1000
+PICCO_SU_MEDIANA_MAX = 15           # un valore oltre 15 volte la mediana della serie è fuori scala
+SOGLIA_FUORI_SCALA_MIN_KWH = 1.0
+COPERTURA_MINIMA = 0.3              # sotto il 30% delle ore lette il profilo non si usa
+COPERTURA_AFFIDABILE = 0.7          # dal 70% in su il profilo è affidabile
+
+# ---- conti della comunità ----
+PESO_MINIMO_ORA = 0.01              # kWh aggiunti a ogni ora, così anche le ore quasi vuote contano nei marginali
+KWP_MINIMI_PER_RESA = 5             # sotto questi kWp totali la resa dei nostri impianti non è una stima
+RESA_PER_KWP_DI_RISERVA = [0.0, 0.0, 1.2, 1.4, 0.4, 0.0]  # kWh/kWp/giorno per fascia, valori prudenti
+INDICE_SOLARE_MAX = 2               # un indice solare oltre 2 è un dato sbagliato
+RAPPORTO_SOLARE_MIN, RAPPORTO_SOLARE_MAX = 0.5, 2.0
+SPAZIO_IGNOTO_KWH = 1e6             # senza serie (primo turno) lo spazio per i produttori è ignoto: nessun limite
+TURNI_PARTITA_DEFAULT = 15
+GIORNI_TURNO_MIN, GIORNI_TURNO_MAX, GIORNI_TURNO_DEFAULT = 1, 60, 25
 
 
 def valore(x) -> float | None:
@@ -46,89 +77,123 @@ def valore(x) -> float | None:
             return None
     if not isinstance(x, (int, float)):
         return None
-    v = float(x)
-    if not math.isfinite(v) or v < 0:
+    numero_letto = float(x)
+    if not math.isfinite(numero_letto) or numero_letto < 0:
         return None
-    return v
+    return numero_letto
 
 
 @dataclass
 class Profilo:
     """kWh medi per ora, per fascia, di un membro nel turno precedente."""
-    imm: list[float]
-    pre: list[float]
-    ore: list[tuple[float, float]] = field(default_factory=list)  # serie oraria ricostruita (imm, pre)
+    immissione: list[float]
+    prelievo: list[float]
+    serie_oraria: list[tuple[float, float]] = field(default_factory=list)  # ricostruita: (immissione, prelievo)
     affidabile: bool = True
 
 
-def _pulisci_canale(righe: list[tuple[int, float]], tetto: float) -> dict[int, float]:
-    """Toglie i valori fuori scala: prova a leggerli come Wh (/1000), altrimenti li scarta."""
-    if not righe:
+# ------------------------------------------------------------------ profilo di un membro
+
+def _pulisci_canale(letture: list[tuple[int, float]], tetto: float) -> dict[int, float]:
+    """{ora: kWh} senza i valori fuori scala: prova a leggerli come Wh (/1000), altrimenti li scarta.
+    letture: (ora, valore) di un canale (immissione o prelievo); tetto: kWh massimi plausibili in un'ora
+    (0 = nessun tetto)."""
+    if not letture:
         return {}
-    positivi = sorted(v for _, v in righe if v > 0)
+    positivi = sorted(kwh for _, kwh in letture if kwh > 0)
     mediana = positivi[len(positivi) // 2] if positivi else 0.0
     if tetto > 0 and mediana > tetto:  # serie intera in Wh
-        righe = [(h, v / 1000) for h, v in righe]
-        mediana /= 1000
-    soglia = max(15 * mediana, 1.0)
+        letture = [(ora, kwh / WH_PER_KWH) for ora, kwh in letture]
+        mediana /= WH_PER_KWH
+    soglia = max(PICCO_SU_MEDIANA_MAX * mediana, SOGLIA_FUORI_SCALA_MIN_KWH)
     soglia = min(soglia, tetto) if tetto > 0 else soglia
-    out = {}
-    for h, v in righe:
-        if v > soglia:
-            v = v / 1000 if v / 1000 <= soglia else None
-        if v is not None and h not in out:
-            out[h] = v
-    return out
+    pulite: dict[int, float] = {}
+    for ora, kwh in letture:
+        if kwh > soglia:  # fuori scala: forse è in Wh, altrimenti si scarta
+            kwh = kwh / WH_PER_KWH if kwh / WH_PER_KWH <= soglia else None
+        if kwh is not None and ora not in pulite:
+            pulite[ora] = kwh
+    return pulite
 
 
-def profilo_membro(m: dict) -> Profilo | None:
-    s = _d(m.get("last_tick_kwh"))
-    ore = int(numero(s.get("ore"), 0, 24 * 400))
-    if ore <= 0:
+def _ora_di_inizio(inizio) -> int:
+    """Ora del giorno (0-23) da cui parte la serie, letta da 'AAAA-MM-GGTHH:...'; 0 se non si legge."""
+    testo = str(inizio or "")
+    return int(testo[11:13]) if len(testo) >= 13 and testo[11:13].isdigit() else 0
+
+
+def _letture_valide(righe, ore_serie: int) -> tuple[list[tuple[int, float]], list[tuple[int, float]], set[int]]:
+    """Letture leggibili della serie [ora, immissione, prelievo, ...]: (immissione, prelievo, ore viste).
+    Si scartano le righe malformate, le ore fuori dalla serie e le ore ripetute (vale la prima)."""
+    letture_immissione, letture_prelievo, ore_viste = [], [], set()
+    for riga in come_lista(righe):
+        if not isinstance(riga, list) or len(riga) < 3 or isinstance(riga[0], bool) or not isinstance(riga[0], int):
+            continue
+        ora = riga[0]
+        if not 0 <= ora < ore_serie or ora in ore_viste:
+            continue
+        immissione, prelievo = valore(riga[1]), valore(riga[2])
+        if immissione is None and prelievo is None:
+            continue
+        ore_viste.add(ora)
+        if immissione is not None:
+            letture_immissione.append((ora, immissione))
+        if prelievo is not None:
+            letture_prelievo.append((ora, prelievo))
+    return letture_immissione, letture_prelievo, ore_viste
+
+
+def _tetto_immissione_oraria(membro: dict, kwp: float) -> float:
+    """kWh che il membro può immettere al massimo in un'ora: dall'impianto più dalla batteria."""
+    tetto = kwp * IMMISSIONE_PER_KWP_MAX if kwp > 0 else IMMISSIONE_SENZA_IMPIANTO_KWH
+    tetto += numero(membro.get("battery_kwh"), 0, BATTERIA_MAX_KWH) * IMMISSIONE_PER_KWH_BATTERIA
+    return tetto
+
+
+def _medie_per_ora_del_giorno(kwh_per_ora: dict[int, float], ora_di_inizio: int) -> list[float]:
+    """Media per ognuna delle 24 ore del giorno, per riempire le ore mancanti; un'ora del giorno mai letta prende
+    la media di tutta la serie."""
+    letture_per_ora_del_giorno: list[list[float]] = [[] for _ in range(ORE_GIORNO)]
+    for ora, kwh in kwh_per_ora.items():
+        letture_per_ora_del_giorno[(ora_di_inizio + ora) % ORE_GIORNO].append(kwh)
+    tutte = list(kwh_per_ora.values())
+    media_generale = statistics.fmean(tutte) if tutte else 0.0
+    return [statistics.fmean(letture) if letture else media_generale for letture in letture_per_ora_del_giorno]
+
+
+def _medie_per_fascia(medie_orarie: list[float]) -> list[float]:
+    """kWh medi per ora dentro ognuna delle sei fasce."""
+    return [sum(medie_orarie[fascia * ORE_FASCIA:(fascia + 1) * ORE_FASCIA]) / ORE_FASCIA for fascia in range(FASCE)]
+
+
+def profilo_membro(membro: dict) -> Profilo | None:
+    """Profilo pulito del membro dalla serie oraria dell'ultimo turno; None se la serie manca o copre meno del
+    30% delle ore. Le ore mancanti si riempiono con la media della stessa ora del giorno."""
+    serie = come_dict(membro.get("last_tick_kwh"))
+    ore_serie = int(numero(serie.get("ore"), 0, ORE_SERIE_MAX))
+    if ore_serie <= 0:
         return None
-    inizio = str(s.get("inizio") or "")
-    ora0 = int(inizio[11:13]) if len(inizio) >= 13 and inizio[11:13].isdigit() else 0
-    kwp = numero(m.get("kwp"), 0, 5000)
-    imm_r, pre_r, viste = [], [], set()
-    for r in _l(s.get("serie")):
-        if not isinstance(r, list) or len(r) < 3 or isinstance(r[0], bool) or not isinstance(r[0], int):
-            continue
-        h = r[0]
-        if not 0 <= h < ore or h in viste:
-            continue
-        i, p = valore(r[1]), valore(r[2])
-        if i is None and p is None:
-            continue
-        viste.add(h)
-        if i is not None:
-            imm_r.append((h, i))
-        if p is not None:
-            pre_r.append((h, p))
-    tetto_imm = kwp * 1.1 if kwp > 0 else 0.5  # senza impianto può immettere solo da batteria
-    tetto_imm += numero(m.get("battery_kwh"), 0, 5000) * 0.6
-    imm = _pulisci_canale(imm_r, tetto_imm)
-    pre = _pulisci_canale(pre_r, PRE_ORARIO_MAX.get(str(m.get("type")), 2500.0))
-    if len(viste) < 0.3 * ore:
+    ora_di_inizio = _ora_di_inizio(serie.get("inizio"))
+    kwp = numero(membro.get("kwp"), 0, KWP_MAX_MEMBRO)
+    letture_immissione, letture_prelievo, ore_viste = _letture_valide(serie.get("serie"), ore_serie)
+    immissione = _pulisci_canale(letture_immissione, _tetto_immissione_oraria(membro, kwp))
+    prelievo_orario_max = PRE_ORARIO_MAX.get(str(membro.get("type")), PRE_ORARIO_MAX_TIPO_IGNOTO)
+    prelievo = _pulisci_canale(letture_prelievo, prelievo_orario_max)
+    if len(ore_viste) < COPERTURA_MINIMA * ore_serie:
         return None
 
-    # media per ora del giorno, per riempire le ore mancanti
-    def medie(d: dict[int, float]) -> list[float]:
-        acc = [[] for _ in range(24)]
-        for h, v in d.items():
-            acc[(ora0 + h) % 24].append(v)
-        tutte = list(d.values())
-        base = statistics.fmean(tutte) if tutte else 0.0
-        return [statistics.fmean(a) if a else base for a in acc]
+    medie_immissione = _medie_per_ora_del_giorno(immissione, ora_di_inizio)
+    medie_prelievo = _medie_per_ora_del_giorno(prelievo, ora_di_inizio)
+    serie_oraria = []
+    for ora in range(ore_serie):
+        ora_del_giorno = (ora_di_inizio + ora) % ORE_GIORNO
+        serie_oraria.append((immissione.get(ora, medie_immissione[ora_del_giorno]),
+                             prelievo.get(ora, medie_prelievo[ora_del_giorno])))
+    return Profilo(_medie_per_fascia(medie_immissione), _medie_per_fascia(medie_prelievo), serie_oraria,
+                   len(ore_viste) >= COPERTURA_AFFIDABILE * ore_serie)
 
-    mi, mp = medie(imm), medie(pre)
-    serie = []
-    for h in range(ore):
-        hd = (ora0 + h) % 24
-        serie.append((imm.get(h, mi[hd]), pre.get(h, mp[hd])))
-    fi = [sum(mi[f * ORE_FASCIA:(f + 1) * ORE_FASCIA]) / ORE_FASCIA for f in range(FASCE)]
-    fp = [sum(mp[f * ORE_FASCIA:(f + 1) * ORE_FASCIA]) / ORE_FASCIA for f in range(FASCE)]
-    return Profilo(fi, fp, serie, len(viste) >= 0.7 * ore)
 
+# ------------------------------------------------------------------ analisi della comunità
 
 @dataclass
 class Analisi:
@@ -139,110 +204,170 @@ class Analisi:
     membri: list[dict]
     profili: dict[str, Profilo]
     # aggregati per fascia nel turno precedente, kWh totali
-    imm_f: list[float]
-    pre_f: list[float]
-    cond_f: list[float]
-    # valore marginale: frazione condivisa di un kWh in più immesso / prelevato
-    m_imm: list[float]
-    m_pre: list[float]
+    immessa_per_fascia: list[float]
+    prelevata_per_fascia: list[float]
+    condivisa_per_fascia: list[float]
+    # valore marginale: frazione condivisa di un kWh in più immesso / prelevato, per fascia
+    marginale_immissione: list[float]
+    marginale_prelievo: list[float]
     rapporto_solare: float
     ore_osservate: int
-    kwh_per_kwp_f: list[float]  # immissione per kWp per giorno, per fascia, dei nostri produttori
-    spazio_imm_f: list[float]   # kWh che un nuovo produttore potrebbe ancora condividere (prelievo scoperto)
-    spazio_pre_f: list[float]   # kWh che un nuovo consumatore potrebbe ancora condividere (immissione in eccesso)
+    kwh_per_kwp_giorno: list[float]  # immissione per kWp per giorno, per fascia, dei nostri produttori
+    # spazio libero per fascia nel prossimo turno: kWh che un nuovo produttore potrebbe ancora condividere
+    # (prelievo oggi scoperto) e kWh che un nuovo consumatore potrebbe ancora condividere (immissione in eccesso)
+    spazio_immissione: list[float]
+    spazio_prelievo: list[float]
+
+    def entrata_attesa(self) -> float:
+        """€ di incentivo attesi nel prossimo turno: l'energia condivisa nelle ore osservate, riportata ai giorni
+        del turno, per la tariffa."""
+        return self.tariffa * sum(self.condivisa_per_fascia) * (self.giorni * 24 / max(self.ore_osservate, 1))
 
 
 def tariffa_stimata(obs: dict) -> float:
-    ytd = _d(_d(obs.get("cer")).get("year_to_date"))
-    inc, cond = numero(ytd.get("incentivo_maturato")), numero(ytd.get("energia_condivisa_kwh"))
-    estratti = [e for e in _l(_d(obs.get("cer")).get("estratti_mensili")) if isinstance(e, dict)]
-    if estratti:  # il mese più recente pesa di più: la tariffa segue il prezzo
-        tot = _d(estratti[-1].get("cer_totali"))
-        i2, c2 = numero(tot.get("incentivo_maturato_eur")), numero(tot.get("condivisa_kwh"))
-        if c2 > 200:
-            return numero(i2 / c2, TARIFFA_MIN, TARIFFA_MAX)
-    if cond > 200:
-        return numero(inc / cond, TARIFFA_MIN, TARIFFA_MAX)
+    """€ di incentivo per kWh condiviso: dall'ultimo estratto mensile se c'è abbastanza energia (il mese più
+    recente pesa di più: la tariffa segue il prezzo), altrimenti da inizio anno, altrimenti il valore di default."""
+    cer = come_dict(obs.get("cer"))
+    da_inizio_anno = come_dict(cer.get("year_to_date"))
+    incentivo_anno = numero(da_inizio_anno.get("incentivo_maturato"))
+    condivisa_anno = numero(da_inizio_anno.get("energia_condivisa_kwh"))
+    estratti = [estratto for estratto in come_lista(cer.get("estratti_mensili")) if isinstance(estratto, dict)]
+    if estratti:
+        totali_mese = come_dict(estratti[-1].get("cer_totali"))
+        incentivo_mese = numero(totali_mese.get("incentivo_maturato_eur"))
+        condivisa_mese = numero(totali_mese.get("condivisa_kwh"))
+        if condivisa_mese > CONDIVISA_MINIMA_PER_TARIFFA_KWH:
+            return numero(incentivo_mese / condivisa_mese, TARIFFA_MIN, TARIFFA_MAX)
+    if condivisa_anno > CONDIVISA_MINIMA_PER_TARIFFA_KWH:
+        return numero(incentivo_anno / condivisa_anno, TARIFFA_MIN, TARIFFA_MAX)
     return TARIFFA_DEFAULT
 
 
 def somma_solare(obs: dict) -> float:
-    tot = 0.0
-    for giorno in _l(_d(obs.get("forecast")).get("indice_solare")):
-        for v in _l(giorno):
-            x = valore(v)
-            if x is not None and x <= 2:
-                tot += x
-    return tot
+    """Somma dell'indice solare previsto su tutte le ore del turno (i valori non plausibili si saltano)."""
+    totale = 0.0
+    for giorno in come_lista(come_dict(obs.get("forecast")).get("indice_solare")):
+        for indice_grezzo in come_lista(giorno):
+            indice = valore(indice_grezzo)
+            if indice is not None and indice <= INDICE_SOLARE_MAX:
+                totale += indice
+    return totale
+
+
+def _somma_oraria(profili: dict[str, Profilo]) -> tuple[list[float], list[float]]:
+    """kWh immessi e prelevati da tutta la comunità, ora per ora del turno osservato."""
+    ore_osservate = max((len(profilo.serie_oraria) for profilo in profili.values()), default=0)
+    immessa_per_ora, prelevata_per_ora = [0.0] * ore_osservate, [0.0] * ore_osservate
+    for profilo in profili.values():
+        for ora, (immissione, prelievo) in enumerate(profilo.serie_oraria[:ore_osservate]):
+            immessa_per_ora[ora] += immissione
+            prelevata_per_ora[ora] += prelievo
+    return immessa_per_ora, prelevata_per_ora
+
+
+@dataclass
+class _ContiPerFascia:
+    """Conti della comunità nel turno osservato, una voce per fascia."""
+    immessa: list[float]
+    prelevata: list[float]
+    condivisa: list[float]
+    marginale_immissione: list[float]
+    marginale_prelievo: list[float]
+    prelievo_scoperto: list[float]       # kWh prelevati oltre l'immissione: spazio per un nuovo produttore
+    immissione_in_eccesso: list[float]   # kWh immessi oltre il prelievo: spazio per un nuovo consumatore
+
+
+def _conti_per_fascia(immessa_per_ora: list[float], prelevata_per_ora: list[float]) -> _ContiPerFascia:
+    """Per ogni fascia: kWh immessi, prelevati e condivisi (ora per ora il minimo dei due), spazio libero e
+    valore marginale. Il marginale dell'immissione è la quota delle ore, pesate con l'immissione, in cui il
+    prelievo supera l'immissione: lì un kWh immesso in più sarebbe condiviso. Per il prelievo vale il contrario."""
+    immessa, prelevata, condivisa = [0.0] * FASCE, [0.0] * FASCE, [0.0] * FASCE
+    immissione_condivisibile, prelievo_condivisibile = [0.0] * FASCE, [0.0] * FASCE
+    peso_immissione, peso_prelievo = [0.0] * FASCE, [0.0] * FASCE
+    prelievo_scoperto, immissione_in_eccesso = [0.0] * FASCE, [0.0] * FASCE
+    for ora in range(len(immessa_per_ora)):
+        fascia = (ora % ORE_GIORNO) // ORE_FASCIA
+        immissione, prelievo = immessa_per_ora[ora], prelevata_per_ora[ora]
+        immessa[fascia] += immissione
+        prelevata[fascia] += prelievo
+        condivisa[fascia] += min(immissione, prelievo)
+        prelievo_scoperto[fascia] += max(0.0, prelievo - immissione)
+        immissione_in_eccesso[fascia] += max(0.0, immissione - prelievo)
+        # pesi: il profilo attuale più un minimo, così anche le ore quasi vuote contano
+        peso_immissione[fascia] += immissione + PESO_MINIMO_ORA
+        peso_prelievo[fascia] += prelievo + PESO_MINIMO_ORA
+        if immissione < prelievo:   # un kWh immesso in più qui sarebbe condiviso
+            immissione_condivisibile[fascia] += immissione + PESO_MINIMO_ORA
+        if immissione > prelievo:   # un kWh prelevato in più qui sarebbe condiviso
+            prelievo_condivisibile[fascia] += prelievo + PESO_MINIMO_ORA
+    marginale_immissione = [immissione_condivisibile[fascia] / peso_immissione[fascia]
+                            if peso_immissione[fascia] > 0 else 1.0 for fascia in range(FASCE)]
+    marginale_prelievo = [prelievo_condivisibile[fascia] / peso_prelievo[fascia]
+                          if peso_prelievo[fascia] > 0 else 0.0 for fascia in range(FASCE)]
+    return _ContiPerFascia(immessa, prelevata, condivisa, marginale_immissione, marginale_prelievo,
+                           prelievo_scoperto, immissione_in_eccesso)
+
+
+def _kwh_per_kwp_giorno(membri: list[dict], profili: dict[str, Profilo]) -> list[float]:
+    """Produzione immessa per kWp per giorno dei nostri impianti, per fascia: serve a stimare i candidati."""
+    kwp_totali = sum(numero(membro.get("kwp"), 0, KWP_MAX_TIPO.get(str(membro.get("type")), 1000))
+                     for membro in membri if membro["id"] in profili)
+    if kwp_totali <= KWP_MINIMI_PER_RESA:
+        return list(RESA_PER_KWP_DI_RISERVA)
+    return [sum(profilo.immissione[fascia] for profilo in profili.values()) * ORE_FASCIA / kwp_totali
+            for fascia in range(FASCE)]
+
+
+def _rapporto_solare(solare: float, solare_precedente: float | None) -> float:
+    """Sole previsto nel prossimo turno diviso quello del turno osservato (1 se manca uno dei due)."""
+    if solare_precedente and solare_precedente > 1 and solare > 0:
+        return numero(solare / solare_precedente, RAPPORTO_SOLARE_MIN, RAPPORTO_SOLARE_MAX)
+    return 1.0
 
 
 def analizza(obs: dict, solare_precedente: float | None = None, ctx: dict | None = None) -> Analisi:
-    cer = _d(obs.get("cer"))
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict) and isinstance(m.get("id"), str)]
+    """Analisi del turno: profili puliti dei membri e conti per fascia della comunità.
+    solare_precedente: somma dell'indice solare del turno prima (quello a cui si riferiscono le serie)."""
+    cer = come_dict(obs.get("cer"))
+    membri = [membro for membro in come_lista(cer.get("members"))
+              if isinstance(membro, dict) and isinstance(membro.get("id"), str)]
     profili = {}
-    for m in membri:
-        p = profilo_membro(m)
-        if p is not None:
-            profili[m["id"]] = p
+    for membro in membri:
+        profilo = profilo_membro(membro)
+        if profilo is not None:
+            profili[membro["id"]] = profilo
 
-    n_ore = max((len(p.ore) for p in profili.values()), default=0)
-    imm_h, pre_h = [0.0] * n_ore, [0.0] * n_ore
-    for p in profili.values():
-        for h, (i, q) in enumerate(p.ore[:n_ore]):
-            imm_h[h] += i
-            pre_h[h] += q
-
-    imm_f, pre_f, cond_f = [0.0] * FASCE, [0.0] * FASCE, [0.0] * FASCE
-    imm_cond, pre_cond = [0.0] * FASCE, [0.0] * FASCE
-    imm_w, pre_w = [0.0] * FASCE, [0.0] * FASCE
-    spazio_imm, spazio_pre = [0.0] * FASCE, [0.0] * FASCE
-    for h in range(n_ore):
-        f = (h % 24) // ORE_FASCIA
-        i, q = imm_h[h], pre_h[h]
-        imm_f[f] += i
-        pre_f[f] += q
-        cond_f[f] += min(i, q)
-        spazio_imm[f] += max(0.0, q - i)
-        spazio_pre[f] += max(0.0, i - q)
-        # pesi: il profilo attuale più un minimo, così anche le ore quasi vuote contano
-        imm_w[f] += i + 0.01
-        pre_w[f] += q + 0.01
-        if i < q:   # un kWh immesso in più qui sarebbe condiviso
-            imm_cond[f] += i + 0.01
-        if i > q:   # un kWh prelevato in più qui sarebbe condiviso
-            pre_cond[f] += q + 0.01
-    m_imm = [imm_cond[f] / imm_w[f] if imm_w[f] > 0 else 1.0 for f in range(FASCE)]
-    m_pre = [pre_cond[f] / pre_w[f] if pre_w[f] > 0 else 0.0 for f in range(FASCE)]
-
-    # produzione per kWp dei nostri impianti, per stimare i candidati
-    kwp_tot = sum(numero(m.get("kwp"), 0, KWP_MAX_TIPO.get(str(m.get("type")), 1000))
-                  for m in membri if m["id"] in profili)
-    giorni = max(n_ore / 24, 1.0)
-    if kwp_tot > 5:
-        per_kwp = [sum(p.imm[f] for mid, p in profili.items()) * ORE_FASCIA / kwp_tot for f in range(FASCE)]
-    else:
-        per_kwp = [0.0, 0.0, 1.2, 1.4, 0.4, 0.0]  # kWh/kWp/giorno, valori prudenti di riserva
-
-    solare = somma_solare(obs)
-    rapporto = 1.0
-    if solare_precedente and solare_precedente > 1 and solare > 0:
-        rapporto = numero(solare / solare_precedente, 0.5, 2.0)
+    immessa_per_ora, prelevata_per_ora = _somma_oraria(profili)
+    ore_osservate = len(immessa_per_ora)
+    conti = _conti_per_fascia(immessa_per_ora, prelevata_per_ora)
+    rapporto_solare = _rapporto_solare(somma_solare(obs), solare_precedente)
 
     tick = int(numero(obs.get("tick")))
-    n_ticks = int(numero(obs.get("n_ticks"), 1, 1000, 15))
-    giorni_turno = numero(_d(obs.get("forecast")).get("giorni"), 1, 60, 25)
+    turni_partita = int(numero(obs.get("n_ticks"), 1, 1000, TURNI_PARTITA_DEFAULT))
+    giorni_turno = numero(come_dict(obs.get("forecast")).get("giorni"),
+                          GIORNI_TURNO_MIN, GIORNI_TURNO_MAX, GIORNI_TURNO_DEFAULT)
+    if ore_osservate:
+        # dallo spazio misurato nelle ore osservate allo spazio atteso nel prossimo turno (quello dei consumatori
+        # segue il sole: è immissione in eccesso)
+        spazio_immissione = [kwh * giorni_turno * 24 / ore_osservate for kwh in conti.prelievo_scoperto]
+        spazio_prelievo = [kwh * giorni_turno * 24 / ore_osservate * rapporto_solare
+                           for kwh in conti.immissione_in_eccesso]
+    else:
+        spazio_immissione = [SPAZIO_IGNOTO_KWH] * FASCE
+        spazio_prelievo = [0.0] * FASCE
     return Analisi(
-        tick=tick, turni_rimasti=max(n_ticks - tick, 1), giorni=giorni_turno,
+        tick=tick, turni_rimasti=max(turni_partita - tick, 1), giorni=giorni_turno,
         tariffa=tariffa_stimata(obs), membri=membri, profili=profili,
-        imm_f=imm_f, pre_f=pre_f, cond_f=cond_f, m_imm=m_imm, m_pre=m_pre,
-        rapporto_solare=rapporto, ore_osservate=n_ore, kwh_per_kwp_f=per_kwp,
-        # senza serie (primo turno) lo spazio è ignoto: nessun limite
-        spazio_imm_f=[x * giorni_turno * 24 / n_ore for x in spazio_imm] if n_ore else [1e6] * FASCE,
-        spazio_pre_f=[x * giorni_turno * 24 / n_ore * rapporto for x in spazio_pre] if n_ore else [0.0] * FASCE,
+        immessa_per_fascia=conti.immessa, prelevata_per_fascia=conti.prelevata, condivisa_per_fascia=conti.condivisa,
+        marginale_immissione=conti.marginale_immissione, marginale_prelievo=conti.marginale_prelievo,
+        rapporto_solare=rapporto_solare, ore_osservate=ore_osservate,
+        kwh_per_kwp_giorno=_kwh_per_kwp_giorno(membri, profili),
+        spazio_immissione=spazio_immissione, spazio_prelievo=spazio_prelievo,
     )
 
 
-def kwh_turno(p: Profilo, giorni: float, solare: float = 1.0) -> tuple[list[float], list[float]]:
+def kwh_turno(profilo: Profilo, giorni: float, solare: float = 1.0) -> tuple[list[float], list[float]]:
     """kWh attesi nel prossimo turno per fascia (immissione scalata col sole previsto)."""
-    k = ORE_FASCIA * giorni
-    return [x * k * solare for x in p.imm], [x * k for x in p.pre]
+    ore_per_fascia_nel_turno = ORE_FASCIA * giorni
+    return ([kwh * ore_per_fascia_nel_turno * solare for kwh in profilo.immissione],
+            [kwh * ore_per_fascia_nel_turno for kwh in profilo.prelievo])

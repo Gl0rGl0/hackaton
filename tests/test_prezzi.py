@@ -82,9 +82,9 @@ class ReplayManche1(unittest.TestCase):
             for m in membri:
                 if m["tipo"] != "piccola_industria":
                     continue
-                vn = (mercato.valore_listino(d["listino"], "impresa", m["imm"], m["pre"])
+                vn = (mercato.valore_listino(d["listino"], "impresa", m["immissione"], m["prelievo"])
                       + d["permanenza"]["impresa_eur_mese"] * mesi)
-                vc = max((mercato.valore_listino(lst, "impresa", m["imm"], m["pre"]) + p["impresa"] * mesi
+                vc = max((mercato.valore_listino(lst, "impresa", m["immissione"], m["prelievo"]) + p["impresa"] * mesi
                           for _, lst, p in conc), default=0.0)
                 n += 1
                 k += vn >= CFG.MARGINE_RETENTION * vc - 1e-6

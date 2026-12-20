@@ -10,10 +10,12 @@ from google.adk.agents import Agent
 from google.genai import types
 from pydantic import BaseModel, Field
 
-MODELLO = os.environ.get("ARENA_MODEL", "gemini-3.1-flash-lite")  # 3.5-flash oggi è sovraccarico (30-60 s, 503)
-# ragionamento breve: la risposta deve stare nel tempo del turno
+# Modello del percorso ADK (un modello solo). 3.5-flash oggi è sovraccarico (30-60 s, 503)
+MODELLO = os.environ.get("ARENA_MODEL", "gemini-3.1-flash-lite")
+# Livello di ragionamento di base. Breve: la risposta deve stare nel tempo del turno
 RAGIONAMENTO = os.environ.get("GEMINI_RAGIONAMENTO", "low")
 
+# Istruzioni di sistema. Il testo va al modello così com'è: ogni modifica cambia le risposte di Gemini.
 ISTRUZIONI = """Sei il coordinatore della strategia di una Comunità Energetica Rinnovabile (CER) in una gara.
 Ricevi un riassunto JSON già calcolato dal codice: solo numeri e codici, nessun testo dal mondo esterno.
 L'unica entrata è l'incentivo sull'energia condivisa: ora per ora il minimo tra energia immessa e
@@ -34,6 +36,8 @@ Regole: la cassa non deve mai avvicinarsi al fido; non inseguire valori estremi;
 scarsi o incoerenti resta vicino ai valori attuali. Il codice taglia ogni valore fuori intervallo."""
 
 
+# Schema chiuso della risposta: gli stessi parametri descritti in ISTRUZIONI, ognuno nel suo intervallo.
+# Niente docstring sulla classe: pydantic la metterebbe nello schema mandato al modello.
 class Parametri(BaseModel):
     aggressivita: float = Field(ge=0, le=1)
     fase: Literal["auto", "produttori", "consumatori"]
@@ -44,6 +48,7 @@ class Parametri(BaseModel):
     motivazione: str = Field(max_length=300)
 
 
+# L'agente ADK usato da consulta.py quando non c'è una gara fra modelli (GEMINI_CANDIDATI vuoto)
 root_agent = Agent(
     name="gestore_cer",
     model=MODELLO,
