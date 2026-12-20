@@ -48,6 +48,10 @@ LIVELLO_MAX_PREDEFINITO = "high"    # se GEMINI_LIVELLO_MAX manca o non è un li
 # i 5 candidati in parallelo come in gara), arrotondato per eccesso. Code lunghe viste: 3.8-flash high fino
 # a 50 s, low fino a 22 s; le copre la riserva al livello base. Un modello assente qui resta al livello base.
 LATENZE_P90: dict[str, dict[str, float]] = {
+    # 20/12, chiave 5 (Developer API), schema dello stratega, 6 giri per livello: media/massimo low 1,0/1,0,
+    # medium 2,2/3,0, high 3,5/6,2 (gemini-4-helium); low 1,8/2,8, medium 3,0/4,0, high 3,5/4,2 (gemini-helium)
+    "gemini-4-helium": {"low": 1.5, "medium": 3.5, "high": 6.5},
+    "gemini-helium": {"low": 3.0, "medium": 4.5, "high": 5.0},
     "gemini-3.5-flash-lite": {"low": 1.5, "medium": 3.5, "high": 6.0},
     "gemini-3.5-flash": {"low": 2.0, "medium": 8.0, "high": 8.0},
     "gemini-3.8-flash": {"low": 5.5, "medium": 10.0, "high": 20.0},
