@@ -87,6 +87,7 @@ PIANI = {
     "prudente": {"budget": 0.4, "pareggio": 0.70, "bonus_margine": 0.3},                  # cassa prima di tutto
 }
 PIANO_BASE = "equilibrio"
+RABBOCCO_MARGINE_EUR = 5000.0   # all'ultimo turno il sociale oltre il 12% prende solo la cassa sopra questa soglia
 # Vincoli dell'utente (20/12): in apertura aggressivi come in manche 1, poi produttori e consumatori insieme.
 # Lo stratega non può tradirli: il codice li applica a ogni decisione, qualunque piano arrivi.
 PIANI_APERTURA = ("equilibrio", "presa")             # fino a FRENO_DOPO (fido in uso): mai offerte ridotte
@@ -344,8 +345,8 @@ def nessun_tetto(listino, analisi, obs, membri, par, ctx, info) -> None:
 
 def sociale_finale(obs, analisi, par, ctx) -> float:
     """12% puntuale dell'incentivo maturato (QUOTA_SOCIALE_BASE), minimo legale con la cassa sotto zero o col
-    freno; all'ultimo turno si versa la cassa oltre SOCIALE_ULTIMO_MARGINE_EUR, purché la cassa prevista dopo il
-    saldo di dicembre resti sopra zero (regola dell'utente del 19/12)."""
+    freno; all'ultimo turno si versa la cassa oltre RABBOCCO_MARGINE_EUR (5.000 €), purché la cassa prevista dopo
+    il saldo di dicembre resti sopra zero (regola dell'utente del 19/12)."""
     minimo = sociale_minimo(obs)
     try:
         cfg = config.da_contesto(ctx)
@@ -358,7 +359,9 @@ def sociale_finale(obs, analisi, par, ctx) -> float:
         # mai sotto il minimo, e oltre il minimo solo con la cassa che supera la riserva
         sociale_eur = max(minimo, min(puntuale, minimo + max(0.0, cassa - cfg.RISERVA_SOCIALE_EUR)))
         if ultimo_turno(obs, ctx):
-            sociale_eur = max(sociale_eur, minimo + max(0.0, cassa - cfg.SOCIALE_ULTIMO_MARGINE_EUR))
+            # rabbocco solo se in cassa resta molto (scelta dell'utente del 20/12: sociale fisso al 12% nell'anno)
+            margine_rabbocco = max(cfg.SOCIALE_ULTIMO_MARGINE_EUR, RABBOCCO_MARGINE_EUR)
+            sociale_eur = max(sociale_eur, minimo + max(0.0, cassa - margine_rabbocco))
             cassa_prevista = previsione(obs, ctx, stato(ctx).get("premi_giorno"), sociale_eur, 0.0)
             dopo_ultimo_saldo = come_dict(cassa_prevista).get("dopo_ultimo_saldo_base")
             if isinstance(dopo_ultimo_saldo, (int, float)) and dopo_ultimo_saldo < 0:
