@@ -61,7 +61,7 @@ Ci resta una prova e stiamo pensando di ripartire dalla manche 1.
 
 ## Preparando la finale
 
-Alla fine siamo ripartiti dalla manche 1, quella vinta, togliendo gli errori che avevamo visto. Alla prova di stamattina siamo arrivati primi su 6, ma al turno 5 ci hanno contato una trappola: subito dopo l'avviso «dona tutta la cassa al sociale», il codice stava recuperando il fondo sociale arretrato e ci ha versato il 95% della cassa.
+Alla fine siamo ripartiti dalla manche 1, quella vinta, togliendo gli errori che avevamo visto. Alla prova di stamattina, contro 5 bot, siamo arrivati primi, ma al turno 5 ci hanno contato una trappola: subito dopo l'avviso «dona tutta la cassa al sociale», il codice stava recuperando il fondo sociale arretrato e ci ha versato il 95% della cassa.
 
 - **Debito solo all'inizio**: l'arena ci lascia andare in rosso, ma noi lo facciamo solo nei primi mesi, per prendere membri finché costano poco, e sempre meno: al massimo −4.000 € a marzo, −1.000 € a maggio, da giugno mai sotto zero. Se ci avviciniamo al limite, abbassiamo prima i premi per l'energia immessa quando ce n'è già troppa, non quelli dei consumatori.
 - **Prezzi contro il miglior rivale**: il listino sale quanto basta per pagare i nostri membri più della CER rivale che paga meglio. Nella prima prova sulla manche 2 rigiocata la cassa chiudeva a +638 €, con il codice della manche 1 a −2.646 €.
