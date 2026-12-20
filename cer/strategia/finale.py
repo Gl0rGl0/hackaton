@@ -54,6 +54,7 @@ PIANI = {
     "prudente": {"budget": 0.4, "pareggio": 0.70, "bonus_margine": 0.3},                  # cassa prima di tutto
 }
 PIANO_BASE = "equilibrio"
+SPAZIO_APERTURA_KWH = 1e6   # nei primi turni lo spazio di gennaio non limita i consumatori di giorno
 # Vincoli dell'utente (20/12): in apertura aggressivi come in manche 1, poi produttori e consumatori insieme.
 # Lo stratega non può tradirli: il codice li applica a ogni decisione, qualunque piano arrivi.
 PIANI_APERTURA = ("equilibrio", "presa")             # fino a FRENO_DOPO (fido in uso): mai offerte ridotte
@@ -362,6 +363,15 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
     turni_dopo = max(a.turni_rimasti - 1, 0)
     valore_kwh = a.tariffa * (1 + par["peso_incentivo"])
 
+    # primi turni (mercato non ancora aperto, fido in uso): i consumatori di giorno si prendono adesso che costano
+    # poco anche se a gennaio il loro prelievo non è ancora condiviso; valgono da aprile (campana, sezione 2)
+    m_pre_off, spazio_pre = list(a.m_pre), list(a.spazio_pre_f)
+    in_apertura = not fido.dopo_freno(ctx, inizio if inizio != date.min else None)
+    if not aperto(ctx) and in_apertura:
+        for f in GIORNO:
+            m_pre_off[f] = max(m_pre_off[f], cfg.MPRE_MIN_GIORNO)
+            spazio_pre[f] = max(spazio_pre[f], SPAZIO_APERTURA_KWH)
+
     voci, dettagli, uso, voci_c = [], {}, {}, {}
     scartati = {"bloccati": 0, "veto": 0, "senza_valore": 0}
     for c in candidati_puliti(obs):
@@ -382,7 +392,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
         forma = profili.get(tipo, PROFILO_CONSUMO)
         pre = [consumo * forma[f] * (0.6 if produttore else 1.0) for f in range(FASCE)]
         sh_imm = [min(imm[f] * a.m_imm[f], a.spazio_imm_f[f]) for f in range(FASCE)]
-        sh_pre = [min(pre[f] * a.m_pre[f], a.spazio_pre_f[f]) for f in range(FASCE)]
+        sh_pre = [min(pre[f] * m_pre_off[f], spazio_pre[f]) for f in range(FASCE)]
         condivisa = sum(sh_imm) + sum(sh_pre)
         premio = valore_listino(listino, cat, imm, pre)
         v_noi = premio + perm_noi[cat] * mesi
@@ -393,7 +403,9 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             kwh_avanti = camp.delta(di, dp, base_c)
             margine_tot = valore_kwh * kwh_avanti - (premio + GESTIONE_PER_MEMBRO) * turni_dopo
             condivisa = kwh_avanti / max(turni_dopo, 1)
-        if margine_tot < 25 or kwh_avanti < 1:
+        # in apertura le famiglie (offerta pagata dalla quota d'ingresso) bastano a margine positivo
+        soglia = 0.0 if (in_apertura and tipo.startswith("famiglia")) else 25.0
+        if margine_tot <= soglia or kwh_avanti < 1:
             scartati["senza_valore"] += 1
             continue
         # prima il listino, poi il bonus: chi sta in una CER che gli vale più di noi / 1,2 non riceve offerte
@@ -443,7 +455,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             log.exception("finale: greedy sulla campana fallito, zaino della manche 1")
             scelti = None
     if scelti is None:
-        scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_imm_f + a.spazio_pre_f)
+        scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_imm_f + spazio_pre)
     # scenario peggiore: se accettano tutti, i bonus nominali (non gratis) restano entro il margine peggiore
     scelti.sort(key=lambda cid: -dettagli[cid]["valore"])
     tenuti, nominale = [], 0.0
