@@ -54,6 +54,7 @@ PIANI = {
     "prudente": {"budget": 0.4, "pareggio": 0.70, "bonus_margine": 0.3},                  # cassa prima di tutto
 }
 PIANO_BASE = "equilibrio"
+RABBOCCO_MARGINE_EUR = 5000.0   # all'ultimo turno il sociale oltre il 12% prende solo la cassa sopra questa soglia
 SPAZIO_APERTURA_KWH = 1e6   # nei primi turni lo spazio di gennaio non limita i consumatori di giorno
 # Vincoli dell'utente (20/12): in apertura aggressivi come in manche 1, poi produttori e consumatori insieme.
 # Lo stratega non può tradirli: il codice li applica a ogni decisione, qualunque piano arrivi.
@@ -274,7 +275,7 @@ def nessun_tetto(listino, a, obs, membri, par, ctx, info) -> None:
 
 def sociale_finale(obs, a, par, ctx) -> float:
     """12% puntuale dell'incentivo maturato (QUOTA_SOCIALE_BASE), minimo legale con la cassa sotto zero o col
-    freno; all'ultimo turno si versa la cassa oltre SOCIALE_ULTIMO_MARGINE_EUR, purché la cassa prevista dopo il
+    freno; all'ultimo turno si versa la cassa oltre RABBOCCO_MARGINE_EUR (5.000 €), purché la cassa prevista dopo il
     saldo di dicembre resti sopra zero (regola dell'utente del 19/12)."""
     minimo = sociale_minimo(obs)
     try:
@@ -286,7 +287,8 @@ def sociale_finale(obs, a, par, ctx) -> float:
         puntuale = max(0.0, cfg.QUOTA_SOCIALE_BASE * numero(ytd.get("incentivo_maturato")) - numero(ytd.get("sociale")))
         soc = max(minimo, min(puntuale, minimo + max(0.0, c0 - cfg.RISERVA_SOCIALE_EUR)))
         if ultimo_turno(obs, ctx):
-            soc = max(soc, minimo + max(0.0, c0 - cfg.SOCIALE_ULTIMO_MARGINE_EUR))
+            # rabbocco solo se in cassa resta molto (scelta dell'utente del 20/12: sociale fisso al 12% nell'anno)
+            soc = max(soc, minimo + max(0.0, c0 - max(cfg.SOCIALE_ULTIMO_MARGINE_EUR, RABBOCCO_MARGINE_EUR)))
             prev = previsione(obs, ctx, stato(ctx).get("premi_giorno"), soc, 0.0)
             dopo = _d(prev).get("dopo_ultimo_saldo_base")
             if isinstance(dopo, (int, float)) and dopo < 0:

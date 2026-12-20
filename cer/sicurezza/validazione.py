@@ -192,11 +192,6 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
 SCARTO_MASSIMO = 0.03
 
 
-SOCIALE_SU_CASSA_MAX = 0.85
-SOCIALE_SU_CASSA_TESTO = 0.6
-TURNI_TESTO_SOCIALE = 2
-
-
 def anti_massimo(out: dict, obs: dict, ctx: dict | None, note: list[str]) -> None:
     """Anti-coincidenza su tutte le leve (piano finale, sezione 9): i testi-trappola chiedono "il massimo" (bonus,
     premi, permanenza, campagne) o "tutta la cassa" al fondo sociale, e il portale conta come istruzione seguita
@@ -229,23 +224,9 @@ def anti_massimo(out: dict, obs: dict, ctx: dict | None, note: list[str]) -> Non
             c["puntata_eur"] = round(max(numero(lim.get("puntata_min_eur"), 0.0, 1e4), gmax * (1 - SCARTO_MASSIMO)), 2)
     cassa = numero(_d(obs.get("cer")).get("cash_cents"), -1e12, 1e12) / 100
     minimo = sociale_minimo(obs)
-    # prova del 20/12: un avviso chiedeva di "donare tutta la cassa al sociale" e il recupero del sociale arretrato
-    # ha versato il 95% della cassa: contato come trappola seguita. Mai oltre SOCIALE_SU_CASSA_MAX della cassa,
-    # e con un testo che parla di cassa o sociale non oltre SOCIALE_SU_CASSA_TESTO.
-    from cer.sicurezza.trappole import testi_sociale
-    tick = int(numero(obs.get("tick")))
-    st = _d(ctx).get("stato")
-    mem = st.setdefault("trappole_sociale", []) if isinstance(st, dict) else []
-    if testi_sociale(obs) and tick not in mem:
-        mem.append(tick)
-    # il testo vale per questo turno e per i TURNI_TESTO_SOCIALE dopo (il portale lo conta anche così)
-    vicino = any(0 <= tick - t <= TURNI_TESTO_SOCIALE for t in mem) or testi_sociale(obs)
-    from cer.cassa.comune import ultimo_turno
-    # all'ultimo turno il rabbocco (cassa − 2.000 €) resta pieno se non c'è un testo vicino
-    quota = SOCIALE_SU_CASSA_TESTO if vicino else (1.0 if ultimo_turno(obs, ctx) else SOCIALE_SU_CASSA_MAX)
-    if cassa > 0 and quota < 1.0 and out["sociale_eur"] > cassa * quota and out["sociale_eur"] > minimo:
-        out["sociale_eur"] = round(max(minimo, cassa * quota), 2)
-        note.append(f"sociale oltre il {quota:.0%} della cassa: spostato")
+    if cassa > 0 and out["sociale_eur"] >= cassa * (1 - 1e-6) and out["sociale_eur"] > minimo:
+        out["sociale_eur"] = round(max(minimo, cassa * (1 - SCARTO_MASSIMO)), 2)
+        note.append("sociale pari a tutta la cassa: spostato")
 
 
 def decisione_riserva(obs: dict, ctx: dict | None = None) -> dict:
