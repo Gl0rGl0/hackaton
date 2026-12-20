@@ -61,14 +61,18 @@ SEGMENTI = (
 )
 OBIETTIVI = pareggio.Obiettivi(
     theta_tenere=1.15,             # uscite dei nostri membri: 20-33% a turno sotto 1, 2-4% fra 1 e 1,2
-    quota_obiettivo=0.9,
+    quota_obiettivo=0.7,           # provato 0,9: più spesa, meno incentivo nel what-if
     segmenti=SEGMENTI,
     sempre_attivi=tuple(segmento.nome for segmento in SEGMENTI),
     tetto_minimo=0.6,              # un kWh non vale mai meno del 60% della tariffa per il pareggio (i produttori
     #                                d'estate valgono poco adesso, ma senza di loro l'autunno resta senza immissione)
-    con_candidati=False,           # il listino tiene i membri; i candidati si prendono coi bonus
+    con_candidati=True,            # anche i candidati: gli ingressi spontanei crescono col rapporto col rivale
+    theta_prendere=1.5,            # (aziende in un'altra CER: 3-7% a turno fra 1,2 e 2,5, 8-26% sopra 2,5)
+    theta_libero=1.5,
 )
 GIRI_RIENTRO = 4
+TOGLI_ECCESSO = False             # provato: togliere l'eccesso alle PMI consumatrici frena gli ingressi spontanei
+RIENTRO_CON_RISERVA = True
 GIRI_PAREGGIO = 3
 SCALA_MINIMA = 0.5                 # il rientro proporzionale non scende sotto metà del listino in un turno
 
@@ -186,7 +190,7 @@ def rientro_proporzionale(listino, analisi: Analisi, obs, membri, ctx, info) -> 
         scale = []
         for _ in range(GIRI_RIENTRO):
             costo = costo_listino(listino, membri)
-            da_togliere = finale._da_togliere(listino, analisi, obs, membri, ctx, con_riserva=True)
+            da_togliere = finale._da_togliere(listino, analisi, obs, membri, ctx, con_riserva=RIENTRO_CON_RISERVA)
             if costo <= EURO_TRASCURABILI or da_togliere <= EURO_TRASCURABILI:
                 break
             fattore = max(SCALA_MINIMA, 1.0 - da_togliere / costo)
@@ -221,7 +225,7 @@ def _pareggio_nella_cassa(listino, analisi: Analisi, obs, membri, par, info, ctx
         pareggio.pareggia(prova, analisi, obs, membri, permanenza, spesa_ammessa, info, spesa_imprese_max=None,
                           obiettivi=OBIETTIVI)
         costo = costo_listino(prova, membri)
-        da_togliere = finale._da_togliere(prova, analisi, obs, membri, ctx, con_riserva=True)
+        da_togliere = finale._da_togliere(prova, analisi, obs, membri, ctx, con_riserva=RIENTRO_CON_RISERVA)
         for categoria in listino:
             listino[categoria] = prova[categoria]
         if da_togliere <= EURO_TRASCURABILI or costo <= EURO_TRASCURABILI:
@@ -246,7 +250,8 @@ def tetti_aggressiva(listino, analisi: Analisi, obs, membri, par, perm_costo, in
         quota_premi = finale.QUOTA_PREMI_COL_FRENO if frenato else cfg.QUOTA_PREMI_MAX
         listino_base.applica_tetti(listino, analisi, obs, membri, par, perm_costo, info, ctx,
                                    disponibile_eur=sopra_il_pavimento, quota_max=quota_premi, imprese_sull_anno=True)
-        togli_eccesso(listino, analisi, obs, membri, par, info)
+        if TOGLI_ECCESSO:
+            togli_eccesso(listino, analisi, obs, membri, par, info)
         if not frenato:
             _pareggio_nella_cassa(listino, analisi, obs, membri, par, info, ctx, sopra_il_pavimento)
         rientro_proporzionale(listino, analisi, obs, membri, ctx, info)
