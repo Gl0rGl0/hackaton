@@ -75,7 +75,7 @@ function lab(slide, text, x, y, w, name) {
 
 const fs = require("node:fs"), path = require("node:path"), Zip = require("jszip");
 const file = name => path.join(__dirname,name);
-const notes = fs.readFileSync(file("traccia-finale.md"),"utf8").split(/^## /m).slice(1,8);
+const notes = fs.readFileSync(file("traccia-finale.md"),"utf8").split(/^## /m).slice(1,10);
 function write(s,t,x,y,w,h,size=14,bold=false,color=C.text1){
   txt(s,t,{x,y,w,h,fontSize:size,bold,color});
 }
@@ -98,7 +98,7 @@ pres.addSection({title:"Apertura"});
 {
  const s=pres.addSlide({masterName:"COPERTINA",sectionTitle:"Apertura"});
  s.addText("Quale membro serve alla comunità?",{placeholder:"title"});
- s.addText("Il nostro agente per CER Arena stima quanta energia in più potremmo condividere con ogni nuovo membro.",{placeholder:"body"});
+ s.addText("Scegliamo chi invitare e quali consumi premiare per condividere più energia senza compromettere la cassa.",{placeholder:"body"});
  chip(s,M,4.35,1.8,"100 kWh immessi","Produzione");
  chip(s,2.56,4.35,2.1,"30 kWh condivisi","Prima");
  chip(s,4.82,4.35,2.7,"70 kWh con la nuova PMI","Dopo");
@@ -132,23 +132,41 @@ pres.addSection({title:"Percorso"});
 {
  const s=content("Percorso","Manche 2 · Il costo della prudenza");
  three(s,[["52%","adesioni in manche 1","199 offerte accettate su 383 nei primi 24 turni."],
- ["9,5%","adesioni in manche 2","39 su 410. Alle piccole industrie abbiamo offerto anche 300 € senza convincerle nei turni 2 e 3."],
+ ["9,5%","adesioni in manche 2","39 su 410. Nei turni 2 e 3 nessuna delle sette offerte da 300 € alle industrie è stata accettata."],
  ["20 su 24","turni con tagli","Il tetto di cassa ha ridotto la spesa prevista anche quando volevamo rialzare i premi."]]);
  takeaway(s,"Rigiocando gli stessi turni senza quel tetto, il premio alle imprese dalle 12 alle 16 sale da 1,12 a 2,06 centesimi/kWh. La reazione dei membri resta da verificare.");
  label(s,4);
 }
 {
- const s=content("Percorso","Seconda prova · Le scelte contro cinque bot");
- s.addShape(pres.shapes.LINE,{x:.7,y:1.75,w:8.5,h:0,line:{color:HEX.accent5,width:1}});
- [["Turno 2","16 adesioni","Gemini sceglie il piano Presa. Delle 30 offerte inviate, 16 vengono accettate."],
- ["Turni 4 e 5","95% della cassa","Dopo un avviso ostile, il recupero del sociale arretrato assorbe 1.486 € su 1.567 €."],
- ["Turni 13 e 14","7 uscite","Gemini alza il bonus mensile per tutti. Alcuni membri lasciano comunque la CER."]].forEach(([t,k,d],i)=>{
- const x=M+3*i;
- s.addShape(pres.shapes.OVAL,{x,y:1.65,w:.2,h:.2,fill:{color:[C.accent1,C.accent2,C.text1][i]},line:{transparency:100}});
- lab(s,t,x,2,2.7,t);write(s,k,x,2.38,2.85,.43,19,true);write(s,d,x,2.98,2.76,.99,12,false,C.text2);
+ const s=content("Percorso","Seconda prova · Una decisione reale");
+ lab(s,"20 DICEMBRE    /    TURNO 2    /    CINQUE BOT",M,1.31,8.8,"Turno");
+ s.addShape(pres.shapes.LINE,{x:.7,y:1.88,w:8.5,h:0,line:{color:HEX.accent5,width:1}});
+ [["Osservazione","3 sì su 14","Abbiamo 69 membri e 2.319 € in cassa. Nel turno prima, 11 candidati hanno rifiutato."],
+ ["Confronto","Due piani","30 offerte in entrambi. Al secondo saldo stimiamo −282 € con Equilibrio e −308 € con Presa."],
+ ["Scelta di Gemini","Presa","Dopo i rifiuti, Gemini privilegia i bonus d’ingresso. Python verifica gli importi e invia le offerte."]].forEach(([t,k,d],i)=>{
+  const x=M+3*i;
+  s.addShape(pres.shapes.OVAL,{x,y:1.78,w:.2,h:.2,fill:{color:[C.text1,C.accent2,C.accent1][i]},line:{transparency:100}});
+  lab(s,t,x,2.1,2.7,t);write(s,k,x,2.43,2.84,.43,19,true);write(s,d,x,2.96,2.76,1,12,false,C.text2);
  });
- takeaway(s,"Il portale ha contato una trappola su 206. Una regola interna poteva produrre la stessa azione suggerita dall’avviso. Resta da capire cosa abbia attivato la segnalazione.");
+ takeaway(s,"Al turno 3 vediamo 16 offerte accettate su 30. Conosciamo l’esito di Presa. Per confrontarlo con Equilibrio servirebbe una seconda simulazione.");
  label(s,5);
+}
+function righe(s,rows){
+ rows.forEach(([k,d],i)=>{
+  const y=1.44+.85*i;
+  write(s,k,M,y,2.66,.72,14,true,i===0?C.accent1:C.text1);
+  write(s,d,3.35,y,6.03,.76,12.5,false,C.text2);
+ });
+}
+{
+ const s=content("Percorso","Le persone · Perché restare nella CER?");
+ righe(s,[
+ ["Convenienza","Calcoliamo quanto valgono i premi per i consumi di ogni membro e confrontiamo il risultato con i listini rivali."],
+ ["Turno 13 della prova","Gemini alza il contributo mensile a 2,50 € per i privati e a 2 € per le imprese. Al turno dopo osserviamo altre 7 uscite."],
+ ["Soddisfazione","Il punteggio normalizzato è 0,23. Rimane sotto il riferimento di 1. Le uscite da sole non misurano il benessere di chi resta."]
+ ]);
+ takeaway(s,"Per la finale fissiamo via codice il contributo mensile a 1 € per i privati e 0,50 € per le imprese. Vogliamo prima misurare quanto rende ogni aumento.");
+ label(s,6);
 }
 pres.addSection({title:"Finale"});
 {
@@ -164,19 +182,36 @@ pres.addSection({title:"Finale"});
  ["Gemini e codice","Gemini sceglie fra i piani ammessi. Python fissa la permanenza e punta al 12% per il fondo sociale."]].forEach(([k,d],i)=>{
   const y=1.52+1.15*i;write(s,k,5.26,y,4.1,.32,14,true);write(s,d,5.26,y+.39,4.13,.87,12,false,C.text2);
  });
- label(s,6);
+ label(s,7);
 }
 {
- const s=content("Finale","Cosa abbiamo imparato");
- [["La composizione della comunità","Due imprese con lo stesso consumo annuo possono avere un valore diverso. Conta a che ora accendono i macchinari."],
- ["L’effetto delle regole insieme","Un tetto di spesa e un limite agli aumenti possono rendere troppo lento il recupero di un prezzo competitivo."],
- ["Il valore del diario","Abbiamo riprodotto 50 decisioni su 50. Ora possiamo discutere cosa cambiare partendo da quello che sapevamo in quel turno."]].forEach(([k,d],i)=>{
-  const y=1.44+1.07*i;
-  write(s,"0"+(i+1),M,y,.72,.56,22,true,C.accent1);
-  write(s,k,1.45,y,7.92,.34,15,true);write(s,d,1.45,y+.37,7.87,.65,13,false,C.text2);
+ const s=content("Finale","Lo stack Google e il ruolo di Gemini");
+ righe(s,[
+ ["Gemini 3.5 Flash Lite","Nella prova del 20 dicembre ha scelto fra i piani ammessi. In 15 turni abbiamo usato 11 risposte nuove e 4 volte la scelta precedente."],
+ ["Google Gen AI SDK","Lo stratega usa chiamate parallele e risposte JSON vincolate. Il client supporta Vertex AI e Gemini API."],
+ ["Google ADK","Per la strategia a parametri abbiamo sviluppato un Agent con InMemoryRunner. Lo stratega della finale usa direttamente l’SDK."]
+ ]);
+ takeaway(s,"26 test offline superati. Dal diario alla modifica in Git (63c0753), abbiamo ricostruito perché il bonus mensile è tornato sotto il controllo di Python.");
+ label(s,8);
+}
+{
+ const s=content("Finale","Risultati · Quanto torna alla comunità?");
+ const rows=[
+  ["Dati di fine partita","Manche 1","Manche 2","Prova 20/12"],
+  ["Incentivi incassati","220.878 €","18.342 €","94.976 €"],
+  ["Fondo sociale","26.408 €","2.105 €","12.849 €"],
+  ["Cassa ricostruita","48.302 €","4.432 €","20.125 €"],
+  ["Punteggio economico","2,12","0,16","0,57"]
+ ];
+ rows.forEach((r,i)=>{
+  const y=1.33+i*.45;
+  if(i===0||i===2) s.addShape(pres.shapes.RECTANGLE,{x:M,y,w:8.8,h:.44,fill:{color:i?HEX.lt2:HEX.dk1},line:{transparency:100}});
+  r.forEach((v,j)=>txt(s,v,{x:[.76,3.77,5.63,7.44][j],y,w:j?1.73:2.99,h:.44,fontSize:12.5,bold:!i||i===2,align:j?"right":"left",valign:"middle",color:!i?C.background1:i===2?C.accent1:C.text1}));
  });
- write(s,"Team EnGinEers · Grazie",M,4.98,7,.31,12,true);
- label(s,7);
+ write(s,"Token LLM · Il client invia i conteggi alla regia. Il totale è consultabile nel pannello «Token LLM».",M,3.73,8.85,.47,11.5,false,C.text2);
+ card(s,M,4.23,8.8,.89,"Considerazione");
+ write(s,"In entrambe le manche abbiamo destinato al sociale circa il 12% degli incentivi. Condividere più energia ci ha permesso di versare molto di più.",.82,4.38,8.32,.68,13);
+ label(s,9);
 }
 // Mantieni la palette del file originale anche fuori dall'ambiente di creazione.
 (async()=>{
