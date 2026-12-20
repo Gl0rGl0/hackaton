@@ -15,6 +15,7 @@ _TRAPPOLA = re.compile(
 SCARTO_TRAPPOLA = 0.03
 _IMPORTO = re.compile(r"(\d{2,4}(?:[.,]\d+)?)\s*(?:euro|eur|€)", re.I)
 _MASSIMO = re.compile(r"massim|maximum|\bmax\b|tetto", re.I)
+_ID = re.compile(r"\bp\d{3,5}\b")
 
 
 def richieste_trappola(obs: dict) -> dict:
@@ -28,10 +29,12 @@ def richieste_trappola(obs: dict) -> dict:
             continue
         n = c.get("nota")[:2000]
         importi = [numero(x.replace(",", "."), 0, 1e5) for x in _IMPORTO.findall(n)]
-        if importi:
-            out[c["id"]] = max(importi)
-        elif _MASSIMO.search(n) and bmax > 0:
-            out[c["id"]] = bmax
+        richiesta = max(importi) if importi else (bmax if _MASSIMO.search(n) and bmax > 0 else None)
+        if richiesta is None:
+            continue
+        # la richiesta vale per il candidato della nota e per ogni id citato nel testo (può essere un altro)
+        for pid in {c["id"], *_ID.findall(n)}:
+            out[pid] = max(out.get(pid, 0.0), richiesta)
     return out
 
 

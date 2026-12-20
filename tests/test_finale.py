@@ -82,5 +82,27 @@ class Partita(unittest.TestCase):
                     self.assertGreaterEqual(x["rapporto"], FINALE.SOGLIA_VETO)
         self.assertGreater(n_altre, 0)
 
+
+class AntiMassimo(unittest.TestCase):
+    def test_nessuna_leva_al_massimo(self):
+        from cer.sicurezza.validazione import anti_massimo
+        obs = {"limits": {"listino_max_eur_kwh": 0.3, "permanenza_max_eur_mese": 20, "bonus_max_eur": 300,
+                          "max_contatti": 500, "puntata_max_eur": 6, "puntata_min_eur": 1},
+               "cer": {"cash_cents": 500_000, "year_to_date": {}}}
+        out = {"listino": {"impresa": {"immissione": [0.3] * 6, "prelievo": [0.1] * 6},
+                           "non_impresa": {"immissione": [0.0] * 6, "prelievo": [0.0] * 6}},
+               "permanenza": {"non_impresa_eur_mese": 20.0, "impresa_eur_mese": 1.0},
+               "offerte": [{"candidate_id": "p1", "bonus_eur": 300.0}],
+               "campagne": [{"tipo": "x", "contatti": 500, "puntata_eur": 6.0}], "sociale_eur": 5000.0}
+        anti_massimo(out, obs, {"cfg": FINALE}, [])
+        self.assertLess(max(out["listino"]["impresa"]["immissione"]), 0.3)
+        self.assertEqual(out["listino"]["impresa"]["prelievo"], [0.1] * 6)
+        self.assertLess(out["permanenza"]["non_impresa_eur_mese"], 20)
+        self.assertLess(out["offerte"][0]["bonus_eur"], 300)
+        self.assertLess(out["campagne"][0]["contatti"], 500)
+        self.assertLess(out["campagne"][0]["puntata_eur"], 6)
+        self.assertLess(out["sociale_eur"], 5000)
+
+
 if __name__ == "__main__":
     unittest.main()

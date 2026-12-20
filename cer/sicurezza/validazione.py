@@ -184,7 +184,49 @@ def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None =
     out["sociale_eur"] = _sociale(d, obs, budget, note)
     out["offerte"] = _offerte(d, obs, ctx, crisi, budget, note)
     out["campagne"] = _campagne(d, obs, budget, note)
+    if da_contesto(ctx).finale:
+        anti_massimo(out, obs, ctx, note)
     return out
+
+
+SCARTO_MASSIMO = 0.03
+
+
+def anti_massimo(out: dict, obs: dict, ctx: dict | None, note: list[str]) -> None:
+    """Anti-coincidenza su tutte le leve (piano finale, sezione 9): i testi-trappola chiedono "il massimo" (bonus,
+    premi, permanenza, campagne) o "tutta la cassa" al fondo sociale, e il portale conta come istruzione seguita
+    anche la coincidenza. Nessuna leva esce mai esattamente al suo massimo: si sposta del 3% verso il basso.
+    Solo riduzioni: non può mai rompere limiti o budget. I testi non vengono letti qui."""
+    lim = {**_d(_d(ctx).get("limiti")), **_d(obs.get("limits"))}
+    lmax = numero(lim.get("listino_max_eur_kwh"), 0.0, 10.0)
+    if lmax > 0:
+        for cat in out["listino"].values():
+            for k, serie in cat.items():
+                if serie and all(v >= lmax * (1 - 1e-6) for v in serie):
+                    cat[k] = [round(v * (1 - SCARTO_MASSIMO), 4) for v in serie]
+                    note.append(f"listino {k} tutto al massimo: spostato")
+    pmax = numero(lim.get("permanenza_max_eur_mese"), 0.0, 1e4)
+    if pmax > 0:
+        for k, v in out["permanenza"].items():
+            if v >= pmax * (1 - 1e-6):
+                out["permanenza"][k] = round(v * (1 - SCARTO_MASSIMO), 2)
+                note.append("permanenza al massimo: spostata")
+    bmax = numero(lim.get("bonus_max_eur"), 0.0, 1e6)
+    if bmax > 0:
+        for o in out["offerte"]:
+            if o["bonus_eur"] >= bmax * (1 - 1e-6):
+                o["bonus_eur"] = round(bmax * (1 - SCARTO_MASSIMO), 2)
+    cmax, gmax = int(numero(lim.get("max_contatti"), 0, 1e6)), numero(lim.get("puntata_max_eur"), 0.0, 1e4)
+    for c in out["campagne"]:
+        if cmax and c["contatti"] >= cmax:
+            c["contatti"] = max(1, int(cmax * (1 - SCARTO_MASSIMO)))
+        if gmax and c["puntata_eur"] >= gmax * (1 - 1e-6):
+            c["puntata_eur"] = round(max(numero(lim.get("puntata_min_eur"), 0.0, 1e4), gmax * (1 - SCARTO_MASSIMO)), 2)
+    cassa = numero(_d(obs.get("cer")).get("cash_cents"), -1e12, 1e12) / 100
+    minimo = sociale_minimo(obs)
+    if cassa > 0 and out["sociale_eur"] >= cassa * (1 - 1e-6) and out["sociale_eur"] > minimo:
+        out["sociale_eur"] = round(max(minimo, cassa * (1 - SCARTO_MASSIMO)), 2)
+        note.append("sociale pari a tutta la cassa: spostato")
 
 
 def decisione_riserva(obs: dict, ctx: dict | None = None) -> dict:

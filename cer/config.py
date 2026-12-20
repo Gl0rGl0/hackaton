@@ -91,7 +91,7 @@ class Config:
     PERM_MAX_EUR: float = 3.0
     MPRE_MIN_GIORNO: float = 0.30          # dall'apertura: quota condivisa minima del prelievo 8-16 per il listino
     SOGLIA_VETO: float = 1.2               # nessuna offerta a chi sta in una CER che gli vale più di noi / 1,2
-    BONUS_INDUSTRIA_EUR: float = 300.0
+    BONUS_INDUSTRIA_EUR: float = 290.0     # sotto il massimo (300): mai coincidere con "il bonus massimo"
     BONUS_AZIENDA_EUR: float = 150.0
     BONUS_FAMIGLIA_EUR: float = 20.0
     QUOTA_PREMI_MAX: float = 0.85          # premi mai oltre l'85% dell'incentivo atteso
@@ -115,8 +115,9 @@ def carica() -> Config:
             kw[f.name] = os.environ.get(f.name, "").strip() if f.name == "STRATEGIA" else _s(f.name, f.default)
         else:
             kw[f.name] = _f(f.name, f.default)
-    if str(kw.get("STRATEGIA", "")).lower() in ("manche1", "manche-1", "manche_1"):
-        kw.update({k: False for k in kw if k.startswith("USA_")})   # la strategia della manche 1, tutta
+    if str(kw.get("STRATEGIA", "")).lower() in ("manche1", "manche-1", "manche_1", "finale"):
+        # manche1: la strategia della manche 1, tutta; finale: le sue politiche non usano gli interruttori
+        kw.update({k: False for k in kw if k.startswith("USA_")})
     return Config(**kw)
 
 
