@@ -34,69 +34,96 @@ FRAZIONE_USCITA = 0.5     # le aziende escono a metà della partita
 
 
 def tutto_acceso() -> config.Config:
-    return config.Config(**{f.name: True for f in fields(config.Config) if f.name.startswith("USA_")})
+    """Configurazione con tutti gli interruttori `USA_*` accesi e gli altri valori predefiniti."""
+    interruttori = {campo.name: True for campo in fields(config.Config) if campo.name.startswith("USA_")}
+    return config.Config(**interruttori)
+
+
+def _fine_del_ponte(cfg: config.Config, anno: int) -> date | None:
+    """Il giorno `PONTE_FINO_AL` (mese-giorno) nell'anno della partita; None se non si legge."""
+    try:
+        mese, giorno = (int(parte) for parte in cfg.PONTE_FINO_AL.split("-")[:2])
+        return date(anno, mese, giorno)
+    except ValueError:
+        return None
 
 
 def scenari(cartella, cfg: config.Config) -> list[lc.Scenario]:
-    P = lc.partita(cartella)
-    out = [lc.Scenario("base")]
-    for nome, mesi in STAGIONI.items():
-        out.append(lc.Scenario(f"acconto_-35%_{nome}", acconto_fattore={m: ACCONTO_CRISI for m in mesi}))
-    tx = P.ticks[int(len(P.ticks) * FRAZIONE_USCITA)]
-    contributi = lc.contributo_condivisa(P, tx - 1)
+    """Gli scenari di crisi per una partita: base, acconto ridotto in ogni stagione, uscita delle aziende che
+    portano più condivisa, tutte le offerte accettate (tutto l'anno e solo fino alla fine del ponte)."""
+    registrata = lc.partita(cartella)
+    elenco = [lc.Scenario("base")]
+    for stagione, mesi in STAGIONI.items():
+        elenco.append(lc.Scenario(f"acconto_-35%_{stagione}", acconto_fattore={mese: ACCONTO_CRISI for mese in mesi}))
+    tick_uscita = registrata.ticks[int(len(registrata.ticks) * FRAZIONE_USCITA)]
+    # le aziende migliori si scelgono sul periodo appena prima dell'uscita
+    contributi = lc.contributo_condivisa(registrata, tick_uscita - 1)
     migliori = sorted(contributi, key=contributi.get, reverse=True)[:N_AZIENDE]
-    out.append(lc.Scenario(f"uscita_{N_AZIENDE}_aziende_dal_turno_{tx}", uscite={m: tx for m in migliori}))
-    out.append(lc.Scenario("tutte_offerte_accettate", tutte_accettate=True))
-    try:
-        mese, gg = (int(x) for x in cfg.PONTE_FINO_AL.split("-")[:2])
-        fino = date(P.anno, mese, gg)
-    except ValueError:
-        fino = None
-    out.append(lc.Scenario("tutte_offerte_accettate_fino_al_ponte", tutte_accettate=True, accettate_fino_al=fino))
-    return out
+    elenco.append(lc.Scenario(f"uscita_{N_AZIENDE}_aziende_dal_turno_{tick_uscita}",
+                              uscite={id_azienda: tick_uscita for id_azienda in migliori}))
+    elenco.append(lc.Scenario("tutte_offerte_accettate", tutte_accettate=True))
+    elenco.append(lc.Scenario("tutte_offerte_accettate_fino_al_ponte", tutte_accettate=True,
+                              accettate_fino_al=_fine_del_ponte(cfg, registrata.anno)))
+    return elenco
+
+
+def _riga(cfg: config.Config, nome_scenario: str, cartella, scenario: lc.Scenario) -> dict:
+    """Rigioca la partita a ciclo chiuso nello scenario e ne riassume l'esito in una riga della tabella."""
+    esito = lc.ciclo_chiuso(cartella, cfg, scenario)
+    simulazione = esito["simulazione"]
+    return {"partita": Path(cartella).name, "scenario": nome_scenario, **esito["indicatori"],
+            "sociale_eur": round(simulazione.get("sociale_totale_eur", 0.0), 2),
+            "premi_eur": round(simulazione.get("premi_totali_stimati_eur", 0.0), 2),
+            "uguali_alle_giocate": f"{esito['uguali_alle_giocate']}/{esito['turni']}",
+            "tempo_max_s": round(esito["tempo_max_s"], 2)}
+
+
+def _stampa(riga: dict) -> None:
+    print(f"{riga['partita']:15s} {riga['scenario']:42s} min {riga['cassa_minima_eur']:9.0f} €"
+          f" (t {str(riga['turno_minimo']):>4s})"
+          f"  pavimento {'SOTTO' if riga['sotto_pavimento'] else 'ok   '}"
+          f"  metà fido {'SOTTO' if riga['sotto_meta_fido'] else 'ok   '}"
+          f"  fine anno {riga['cassa_fine_anno_eur']:9.0f} €  sociale {riga['sociale_eur']:8.0f}  "
+          f"giocate {riga['uguali_alle_giocate']}", flush=True)
 
 
 def esegui(cfg: config.Config, cartella=MANCHE_1, prove=PROVE_IN_ROSSO, verboso=True) -> list[dict]:
+    """Rigioca a ciclo chiuso ogni scenario di `cartella` e, senza scenario, le `prove` finite in rosso.
+    Ritorna una riga per ognuno (indicatori, sociale, premi, decisioni uguali alle giocate, tempo massimo di
+    un turno); con `verboso` le stampa man mano."""
     righe = []
 
-    def riga(nome, cart, sc):
-        r = lc.ciclo_chiuso(cart, cfg, sc)
-        ind = r["indicatori"]
-        sim = r["simulazione"]
-        x = {"partita": Path(cart).name, "scenario": nome, **ind,
-             "sociale_eur": round(sim.get("sociale_totale_eur", 0.0), 2),
-             "premi_eur": round(sim.get("premi_totali_stimati_eur", 0.0), 2),
-             "uguali_alle_giocate": f"{r['uguali_alle_giocate']}/{r['turni']}", "tempo_max_s": round(r["tempo_max_s"], 2)}
-        righe.append(x)
+    def aggiungi(nome_scenario: str, cartella_partita, scenario: lc.Scenario) -> None:
+        riga = _riga(cfg, nome_scenario, cartella_partita, scenario)
+        righe.append(riga)
         if verboso:
-            print(f"{x['partita']:15s} {nome:42s} min {ind['cassa_minima_eur']:9.0f} € (t {str(ind['turno_minimo']):>4s})"
-                  f"  pavimento {'SOTTO' if ind['sotto_pavimento'] else 'ok   '}"
-                  f"  metà fido {'SOTTO' if ind['sotto_meta_fido'] else 'ok   '}"
-                  f"  fine anno {ind['cassa_fine_anno_eur']:9.0f} €  sociale {x['sociale_eur']:8.0f}  "
-                  f"giocate {x['uguali_alle_giocate']}", flush=True)
+            _stampa(riga)
 
-    for sc in scenari(cartella, cfg):
-        riga(sc.nome, cartella, sc)
-    for cart in prove:
-        riga("replay_prova_in_rosso", cart, lc.Scenario("replay"))
+    for scenario in scenari(cartella, cfg):
+        aggiungi(scenario.nome, cartella, scenario)
+    for cartella_prova in prove:
+        aggiungi("replay_prova_in_rosso", cartella_prova, lc.Scenario("replay"))
     return righe
 
 
 def main(argv: list[str]) -> None:
+    """Riga di comando: `NOME=valore` imposta una variabile d'ambiente (letta poi da `config.carica`),
+    `--partita <cartella>` sceglie la partita, `--spento` e `--tutto-acceso` scelgono la configurazione senza
+    passare dall'ambiente, `--json` stampa anche le righe in JSON."""
     cartella = MANCHE_1
-    for i, a in enumerate(argv):
-        if "=" in a and not a.startswith("--"):
-            k, v = a.split("=", 1)
-            os.environ[k] = v
-        if a == "--partita" and i + 1 < len(argv):
-            cartella = Path(argv[i + 1])
+    for posizione, argomento in enumerate(argv):
+        if "=" in argomento and not argomento.startswith("--"):
+            nome, valore = argomento.split("=", 1)
+            os.environ[nome] = valore
+        if argomento == "--partita" and posizione + 1 < len(argv):
+            cartella = Path(argv[posizione + 1])
     if "--spento" in argv:
         cfg = config.Config()
     elif "--tutto-acceso" in argv:
         cfg = tutto_acceso()
     else:
         cfg = config.carica()
-    accesi = [f.name for f in fields(cfg) if f.name.startswith("USA_") and getattr(cfg, f.name)]
+    accesi = [campo.name for campo in fields(cfg) if campo.name.startswith("USA_") and getattr(cfg, campo.name)]
     print(f"interruttori accesi: {accesi or 'nessuno'}")
     righe = esegui(cfg, cartella)
     if "--json" in argv:
