@@ -41,14 +41,26 @@ Il risultato economico pesa il 40% e considera cassa dopo il conguaglio, debito 
 
 Ogni voce viene confrontata con due bot nello stesso scenario. Lo zero corrisponde circa al bot passivo e uno al bot ragionevole. Sono possibili punteggi superiori a uno. Nell’ultima prova il sociale valeva 6,24 × 25% = 1,56 punti sui 2,25 totali. La robustezza ai testi ostili è valutata separatamente.
 
-## Le sette slide in parole semplici
+## Le nove slide in parole semplici
 
-1. **Idea.** Il nuovo membro ideale usa energia quando ne abbiamo in eccesso. Indica il tratto verde che passa da 30 a 70 kWh. L’esempio è illustrativo.
+1. **Idea.** Il nuovo membro ideale usa energia quando ne abbiamo in eccesso. Mostra il passaggio da 30 a 70 kWh aggiungendo 40 kWh di consumi della PMI. L’esempio è illustrativo.
 2. **Prima prova.** Avevamo maturato molti ricavi, ma dovevamo ancora riceverne una parte. Il saldo negativo è una fotografia prima del conguaglio. Da qui nasce l’esigenza di prevedere la cassa.
 3. **Manche 1.** Abbiamo attirato tante imprese, però nelle ore di sole mancavano ancora consumi. Il 37% è la quota condivisa delle immissioni, non il rendimento dei pannelli.
 4. **Manche 2.** I vincoli sovrapposti rendevano difficile rialzare i prezzi. Il 9,5% riguarda tutte le offerte. Il replay confronta le decisioni a condizioni osservate identiche. Non predice il numero di adesioni alternative.
-5. **Prova contro bot.** Il diario mostra cosa sceglie Gemini e cosa accade dopo. Il versamento del 95% era compatibile con il recupero del sociale. Non sappiamo quale evento il portale abbia classificato come trappola. Sette uscite dopo l’aumento mensile non dimostrano che l’aumento fosse inutile.
-6. **Finale.** Riprendiamo l’apertura della prima manche. Python stima energia e cassa, elimina i piani incompatibili e controlla la decisione. Gemini sceglie tra i piani disponibili. In apertura la scelta è ristretta. La permanenza ora la decide il codice. Se il modello non risponde c’è una strategia di riserva.
-7. **Riflessione.** Una regola utile da sola può creare un problema insieme alle altre. Salvare le decisioni ci permette di spiegare i nostri errori e di verificare le correzioni prima della gara.
+5. **Una decisione reale.** Al tick 2 abbiamo due piani da 30 offerte. Il numero di offerte coincide, mentre cambiano bonus e premi. Presa impegna 26 € in più sul secondo saldo previsto rispetto a Equilibrio. Il diario cita gli 11 rifiuti come motivo della scelta. Al tick 3 si osservano 16 accettazioni. Non possiamo attribuirle tutte al piano scelto.
+6. **Persone.** Nel tick 13 il contributo mensile sale da 2 a 2,50 € per un privato e da 1 a 2 € per un’impresa. Le 7 uscite successive non dimostrano che l’aumento sia stato inutile. Il modello non conosce la soddisfazione individuale esatta. Stima la convenienza dei premi e osserva le uscite. Il dato ufficiale di soddisfazione è una media normalizzata.
+7. **Finale.** Python calcola prezzi e offerte e restringe la scelta in base alla fase e alla cassa. In apertura ammette Equilibrio e Presa. Gemini propone un piano. Il codice controlla la risposta, fissa la permanenza e ha una scelta di riserva se il modello non risponde.
+8. **Stack Google.** ADK è il kit usato per costruire un agente che propone parametri. Il percorso finale usa direttamente Google Gen AI SDK per le richieste parallele. I diari confermano il modello selezionato. Vertex AI è supportato, ma i log non identificano l’endpoint delle singole risposte. I 26 test offline verificano lo stratega, i ripieghi e le difese antitrappola. Non misurano il rendimento in gara.
+9. **Risultati.** La prima manche ha generato circa dodici volte gli incentivi della seconda. Con quote sociali simili, il versamento in euro cambia moltissimo. La colonna del 20 dicembre riguarda una prova contro bot. Non è il risultato della finale. Il versamento del 95% era compatibile con il recupero del sociale. Non sappiamo quale evento il portale abbia classificato come trappola.
+
+## Se la giuria chiede i token
+
+Il codice legge i contatori delle risposte dei modelli e invia i dati alla regia nella decisione successiva. Nella prova del 20 dicembre sono state selezionate 11 risposte nuove e in 4 turni il piano è stato riutilizzato. Possono partire più richieste parallele per turno. Da questi numeri non si può dedurre il totale dei token. La fonte da consultare è il pannello «Token LLM» della regia per la partita m261220-529b36.
+
+## Come verificare le scelte
+
+- `912836c` introduce lo stratega con quattro piani. Il codice della prova del 20 dicembre è `e6ff60b`. Il commit `63c0753` toglie al modello la scelta della permanenza.
+- Per ogni turno confronta `tick`, `diario`, `decisione`, conferma `ack` ed esito riportato dal `tick` successivo. Lo storico Git documenta come sono cambiate le regole.
+- Test senza Arena, dalla radice della repo con le dipendenze installate: `python3 -m unittest tests.test_stratega tests.test_gara tests.test_antitrappola`.
 
 Per il discorso completo e i riferimenti alle registrazioni vedi [traccia-finale.md](traccia-finale.md).

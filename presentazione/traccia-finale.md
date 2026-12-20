@@ -1,43 +1,47 @@
-# EnGinEers · Traccia da 4 minuti e 40 secondi
+# EnGinEers · Pitch per la giuria
 
-## 0:00–0:35 · Quale membro serve alla comunità?
+## 0:00–0:30 · La strategia
 
-Siamo EnGinEers. Siamo partiti da una domanda. Se a mezzogiorno abbiamo già tanto fotovoltaico, quanto ci conviene aggiungerne ancora? Immaginate cento chilowattora immessi e solo trenta consumati. L’incentivo si calcola sui trenta che coincidono nella stessa ora. Un’impresa che consuma altri quaranta ci porta a settanta. Prima di fare un’offerta, il nostro agente stima quanta energia in più potremmo condividere con quel membro e quanto ci costerebbe convincerlo a entrare.
+Siamo EnGinEers. A mezzogiorno la nostra comunità immette cento chilowattora e ne consuma trenta. Quanto vale un altro pannello in quell’ora? Poco. Invece un’impresa che consuma altri quaranta chilowattora porta l’energia condivisa da trenta a settanta. È su quella parte che riceviamo l’incentivo. Il nostro agente sceglie chi invitare e quali consumi premiare, cercando di mantenere le promesse fatte ai membri.
 
-## 0:35–1:10 · Crescere mette alla prova la cassa
+## 0:30–0:50 · Prima prova
 
-Alla prima prova abbiamo puntato sui produttori. Al primo turno offrivamo alle imprese quasi undici centesimi per ogni chilowattora immesso, in tutte le fasce. Poi abbiamo iniziato a premiare anche i consumi diurni. Siamo passati da sessanta a centonovantasei membri. Eppure, all’inizio dell’ultimo turno, con quasi novantasettemila euro di incentivi maturati, eravamo in rosso. Il simulatore anticipa l’ottanta per cento e regola il resto a fine anno. Dovevamo considerare anche quando avremmo incassato.
+Nella prima prova siamo cresciuti fino a centonovantasei membri. Avevamo maturato quasi novantasettemila euro di incentivi, eppure all’inizio dell’ultimo turno eravamo in rosso. Il venti per cento arriva a fine anno. Dovevamo prevedere anche quando avremmo potuto pagare le persone.
 
-## 1:10–1:50 · Abbiamo cercato subito anche chi consuma
+## 0:50–1:15 · Manche 1
 
-Nella prima manche abbiamo investito subito anche su chi potesse assorbire energia nelle ore di lavoro. Fra i primi quaranta ingressi c’erano tredici PMI consumatrici, quattordici PMI con impianti propri e otto piccole industrie. All’ultimo turno contavamo trecentocinquantasette membri. Era facile fermarsi a quel numero. Poi abbiamo guardato i profili orari. Condividevamo solo il trentasette per cento di quanto immettevamo. I premi oscillavano e temevamo che un periodo di maltempo ci lasciasse con troppi impegni. Abbiamo deciso di mettere dei limiti.
+Nella prima manche abbiamo cercato presto aziende e consumatori diurni. Trentacinque dei primi quaranta ingressi erano PMI o piccole industrie. All’ultimo turno eravamo in trecentocinquantasette, ma condividevamo appena il trentasette per cento dell’energia immessa. I premi oscillavano. Temendo che il maltempo riducesse gli incassi, abbiamo deciso di limitare spesa e aumenti.
 
-## 1:50–2:35 · Abbiamo frenato quando serviva reagire
+## 1:15–1:50 · Manche 2
 
-Nella seconda manche abbiamo inviato più offerte, ma le adesioni sono crollate. Ai turni due e tre abbiamo offerto trecento euro a sette piccole industrie. Nessuna offerta è passata. Mentre i rivali alzavano i premi sul consumo diurno, il nostro listino faticava a risalire. Abbiamo riprodotto tutte le cinquanta decisioni delle due manche. Poi, sugli stessi dati, abbiamo tolto un vincolo alla volta. Senza il controllo di cassa il premio di mezzogiorno alle imprese quasi raddoppiava. Il replay ci ha mostrato quali prezzi avremmo offerto. Non ci dice chi avrebbe accettato.
+Alla seconda manche abbiamo fatto più offerte. Le accettazioni sono passate dal cinquantadue a meno del dieci per cento. Avevamo sommato due regole prudenti e il nostro listino faticava a risalire. Abbiamo rigiocato le decisioni salvate cambiando una regola alla volta. Senza il tetto di cassa il premio alle imprese a mezzogiorno quasi raddoppiava. Il replay misura i prezzi che avremmo offerto. Non ci dice quali clienti ci avrebbero scelto.
 
-## 2:35–3:20 · Cosa abbiamo scoperto contro cinque bot
+## 1:50–2:30 · Una decisione reale
 
-Nella prova del venti dicembre abbiamo ripreso l’apertura della prima manche. Il codice preparava i piani e Gemini sceglieva quale usare. Al turno due, dopo tre adesioni su quattordici, ha scelto Presa. Delle trenta offerte successive ne sono passate sedici. Ma erano cinque bot. Non possiamo dedurne come reagiranno le altre squadre. Abbiamo anche visto un rischio inatteso. Dopo un messaggio che invitava a donare tutta la cassa, il codice ha versato quasi il novantacinque per cento per recuperare il sociale arretrato. Una regola interna può produrre proprio l’azione suggerita da una trappola.
+Guardiamo il turno due della prova contro cinque bot. Avevamo ricevuto undici rifiuti su quattordici offerte. Python ha preparato due piani da trenta offerte ciascuno. Con Equilibrio il secondo saldo previsto era meno duecentottantadue euro. Con Presa, meno trecentootto. Gemini ha scelto Presa per rendere più competitivi i bonus dopo i rifiuti. Il codice ha verificato la decisione, l’Arena l’ha accettata e al turno successivo abbiamo contato sedici adesioni su trenta. Era una prova contro bot. Non sappiamo quante ne avrebbe ottenute Equilibrio.
 
-## 3:20–4:10 · Ripartiamo dalla prima manche
+## 2:30–3:00 · Le persone
 
-Per la finale ripartiamo dalla prima manche. Vogliamo acquisire presto i membri che possono generare valore per tutto l’anno. Accettiamo di usare il fido nei primi mesi e puntiamo a tornare sopra zero da giugno. Per ogni candidato stimiamo ora per ora quanta energia in più potremmo condividere fino a dicembre. Guardiamo quanto offrono i rivali. Se serve risparmiare, tagliamo prima il premio sull’energia che abbiamo già in eccesso. Gemini sceglie fra i piani disponibili. Il contributo mensile lo fissa Python, perché un aumento per tutti crea un impegno ricorrente e nella prova abbiamo continuato a perdere membri.
+Chi è già con noi guarda quanto riceve nel tempo. Confrontiamo i premi dei rivali sui consumi dei nostri membri e osserviamo le uscite. Nella prova abbiamo anche alzato il contributo mensile per tutti. Sono usciti comunque sette membri. Non sappiamo quanti ne abbiamo trattenuti. Con una soddisfazione di zero virgola ventitré, migliorare la permanenza resta un problema aperto. Per la finale abbiamo lasciato al codice la responsabilità di quella spesa.
 
-## 4:10–4:40 · Le domande che ci portiamo in finale
+## 3:00–3:30 · La configurazione finale
 
-Ci restano tre domande che all’inizio ci facevamo troppo poco. In quali ore ci serve davvero quel membro? Se oggi tagliamo un premio, quanto ci mettiamo a recuperare? E come distinguiamo una buona decisione da un risultato fortunato? Qui il diario ci ha aiutato più della classifica. Possiamo tornare a un singolo turno, vedere cosa sapevamo in quel momento e discutere cosa avremmo fatto diversamente. Grazie.
+Ripartiamo dalla prima manche. Investiamo presto e stimiamo, ora per ora, quanta energia in più porterà ogni candidato fino a dicembre. Usiamo il fido con una soglia che torna a zero da giugno. In apertura ammettiamo solo i piani di crescita. Più avanti possiamo difendere chi è con noi o ridurre la spesa. Al sociale puntiamo a destinare il dodici per cento degli incentivi.
+
+## 3:30–4:05 · Lo stack Google
+
+Abbiamo sviluppato un agente con Google ADK per proporre parametri strutturati. Per la finale ci serviva una scelta fra piani già verificati. Usiamo direttamente il Google Gen AI SDK, che ci permette di interrogare più modelli in parallelo e gestire le scadenze. Nella prova del venti dicembre abbiamo selezionato undici risposte di Gemini Flash Lite e riusato il piano quattro volte. Se Gemini non risponde, Python ha una decisione di riserva. Il diario conserva la decisione e Git documenta le modifiche successive.
+
+## 4:05–4:40 · Risultati e conclusioni
+
+Nell’ultima prova abbiamo incassato circa novantacinquemila euro di incentivi, versato quasi tredicimila euro al sociale e chiuso con oltre ventimila euro in cassa. I contatori dei token vanno alla regia. Guardate invece le due manche. Abbiamo destinato al sociale circa il dodici per cento in entrambe, ma nella prima abbiamo potuto versare oltre dodici volte tanto. La lezione che ci portiamo in finale è che anche una buona regola va verificata insieme alle altre. Grazie.
 
 ## Fonti e risposte alle domande
 
-Marco Cesari — confronto-strategie.md e DIARIO.md, [branch diario-di-bordo](https://github.com/Gl0rGl0/hackaton/tree/88568d5). I ragionamenti in prima persona sono una proposta per il relatore.
-
-Prima prova del 19/12 — m261219-ec47e3. Decisioni 0 e 7, osservazione 14. Incentivi maturati 96.903,19 €, cassa −1.194,57 € prima dell’ultimo turno. La registrazione interrotta è esclusa.
-
-Manche 1 e 2 — m261219-89cb5b e m261219-db1ed7. Vedi dati/analisi/confronto-manche.md. Il confronto usa gli esiti delle decisioni 0–23. Il replay mantiene fissi membri, rivali e proposte Gemini. Il 9,5% riguarda tutte le 410 offerte. Alle famiglie ne sono andate 315, con 17 accettazioni.
-
-Prova del 20/12 — m261220-529b36, versione e6ff60b. Confrontare diario e decisione del turno t con last_tick del turno t+1. Avviso al tick 4, versamento al tick 5. La causa esatta della segnalazione non è documentata dal portale.
-
-Finale — configurazione prevista al commit 8b307fb. Vedi cer/strategia/finale.py, cer/config.py e cer/gemini/stratega.py. Il codice assegna 1 € al mese ai privati e 0,50 € alle imprese. Il recupero del sociale arretrato è distinto dal versamento extra finale. In assenza di risposta valida di Gemini resta una decisione di riserva.
-
-Pesi del gioco — economico 40%, sociale 25%, incentivo 20%, soddisfazione 15%. Le due prove hanno 15 turni di 60 secondi, le due manche 25 turni di 30 secondi.
+- **Strategia e persone.** La prima slide è un esempio. Le altre usano i report del team e i file in registrazioni/. La prima prova è m261219-ec47e3. I valori sono all’apertura dell’ultimo turno, prima del conguaglio.
+- **Manche.** m261219-89cb5b e m261219-db1ed7. Il replay ha riprodotto le 50 decisioni. Per le offerte usiamo i primi 24 turni di ciascuna gara, con esito nell’osservazione successiva. Vedi dati/analisi/confronto-manche.md e il confronto di Marco nel commit 88568d5 del diario.
+- **Decisione reale.** m261220-529b36, versione e6ff60b. Confrontare tick_002, diario_002, decisione_002, ack_002 e tick_003. I saldi sono stime di cassa. Le 16 adesioni alle offerte sono distinte dai 17 ingressi totali. Le cifre sulla permanenza sono in decisione_013 e tick_014.
+- **La trappola.** L’avviso compare nel tick 4. Il versamento del turno 5 è di 1.486,30 € su 1.567,42 € disponibili. Il portale conta una trappola senza identificarne l’origine. Il recupero del fondo arretrato può produrre quell’azione anche da solo.
+- **Stack Google.** cer/gemini/agente_adk.py e consulta.py contengono Agent e InMemoryRunner per i parametri. Per la scelta del piano stratega.py richiede candidati configurati e passa da gara.py al Google Gen AI SDK. Il client supporta Vertex AI e Gemini API. I diari non permettono di certificare quale endpoint abbia servito ogni risposta. La modalità high è registrata nelle undici risposte selezionate il 20 dicembre.
+- **Consumi.** Il codice legge usage_metadata e invia input e output tramite ArenaClient.add_usage, includendo i token di ragionamento nel percorso parallelo se disponibili. Il totale ufficiale è nel pannello Token LLM della regia. I riusi e le risposte selezionate non equivalgono alle chiamate totali, perché possono partire più richieste in parallelo.
+- **Risultati.** Totale degli incentivi = acconto + conguaglio. Cassa ricostruita sommando tutte le voci dei registri ufficiali, capitale incluso. Il punteggio economico comprende anche debito e valore residuo. I quattro indicatori sono normalizzati rispetto ai bot di riferimento. Per la prova del 20/12 i punteggi sono economia 0,57, sociale 6,24, incentivo 2,15, soddisfazione 0,23.
