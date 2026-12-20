@@ -288,8 +288,19 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
                 "impresa": par.get("permanenza_imprese_eur_mese", par["permanenza_eur_mese"])}
     gia = {m["id"] for m in a.membri}
     peso_cons = 1.0 if info_listino.get("fase2") else par["peso_consumatori"]
+    # campana: valore in avanti di ogni candidato fino a fine partita (se manca, valore della manche 1)
+    camp, base_c = None, 0.0
+    try:
+        from cer import campana
+        camp = campana.da_analisi(a, obs, ctx)
+        base_c = camp.valore() if camp is not None else 0.0
+    except Exception:  # noqa: BLE001
+        log.exception("finale: campana non disponibile, valore della manche 1")
+        camp = None
+    turni_dopo = max(a.turni_rimasti - 1, 0)
+    valore_kwh = a.tariffa * (1 + par["peso_incentivo"])
 
-    voci, dettagli, uso = [], {}, {}
+    voci, dettagli, uso, voci_c = [], {}, {}, {}
     scartati = {"bloccati": 0, "veto": 0, "senza_valore": 0}
     for c in candidati_puliti(obs):
         if c["id"] in gia:
@@ -314,7 +325,13 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
         premio = valore_listino(listino, cat, imm, pre)
         v_noi = premio + perm_noi[cat] * mesi
         margine = a.tariffa * (1 + par["peso_incentivo"]) * condivisa - premio - GESTIONE_PER_MEMBRO
-        if margine * orizzonte < 25 or condivisa < 1:
+        margine_tot, kwh_avanti, di, dp = margine * orizzonte, condivisa * orizzonte, None, None
+        if camp is not None:
+            di, dp = campana.orario(imm, a.giorni), campana.orario(pre, a.giorni)
+            kwh_avanti = camp.delta(di, dp, base_c)
+            margine_tot = valore_kwh * kwh_avanti - (premio + GESTIONE_PER_MEMBRO) * turni_dopo
+            condivisa = kwh_avanti / max(turni_dopo, 1)
+        if margine_tot < 25 or kwh_avanti < 1:
             scartati["senza_valore"] += 1
             continue
         # prima il listino, poi il bonus: chi sta in una CER che gli vale più di noi / 1,2 non riceve offerte
@@ -332,7 +349,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             rapporto_migliore = v_noi / v_best if v_best > 1e-6 else None
         bonus = _bonus_livello(tipo, bonus_max, cfg)
         if not tipo.startswith("famiglia"):
-            bonus = min(bonus, max(quota_ing, BONUS_SU_MARGINE_MAX * margine * orizzonte))
+            bonus = min(bonus, max(quota_ing, BONUS_SU_MARGINE_MAX * margine_tot))
         if frenato:
             bonus = min(bonus, quota_ing)
         bonus = round(bonus, 2)
@@ -343,18 +360,28 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
         if p <= 0:
             scartati["veto"] += 1
             continue
-        peso = 1.0 if produttore else peso_cons
-        valore = p * condivisa * orizzonte * peso
+        peso = 1.0 if (produttore or camp is not None) else peso_cons
+        valore = p * kwh_avanti * peso
         gratis = bonus <= quota_ing            # si paga con la quota d'ingresso
         costo = 0.01 if gratis else bonus * min(1.0, p + PRUDENZA_COSTO)
         voci.append((c["id"], valore, costo))
         uso[c["id"]] = [p * x for x in sh_imm + sh_pre]
+        if di is not None:
+            voci_c[c["id"]] = {"di": di, "dp": dp, "p": p, "costo": costo, "peso": peso}
         dettagli[c["id"]] = {"bonus": bonus, "tipo": tipo, "kwh": round(condivisa), "p": round(p, 2),
                              "gratis": gratis, "valore": round(valore, 1),
                              "rapporto": round(rapporto, 3) if origine else None}
 
     cap_budget = budget + 0.01 * len(voci)     # le offerte gratis non consumano budget
-    scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_imm_f + a.spazio_pre_f)
+    scelti, metodo = None, ""
+    if camp is not None and voci_c:
+        try:
+            scelti, metodo = campana.scegli_greedy(camp, voci_c, cap_budget, max_n), "campana"
+        except Exception:  # noqa: BLE001
+            log.exception("finale: greedy sulla campana fallito, zaino della manche 1")
+            scelti = None
+    if scelti is None:
+        scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_imm_f + a.spazio_pre_f)
     # scenario peggiore: se accettano tutti, i bonus nominali (non gratis) restano entro il margine peggiore
     scelti.sort(key=lambda cid: -dettagli[cid]["valore"])
     tenuti, nominale = [], 0.0
