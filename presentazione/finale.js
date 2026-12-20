@@ -146,14 +146,6 @@ const N=(s,t)=>s.addNotes(t);
  N(s,"Diagnosi via replay offline della manche 2.");
 }
 {
- const s=content("","Prova di oggi · 1° su 6");
- three(s,[["1° / 6","classifica","Contro cinque bot, con la strategia finale."],
- ["2,25","punteggio","Ritorno al livello della manche 1, senza i freni della manche 2."],
- ["0 €","sotto il fido","La cassa resta nel fido previsto per tutto l'anno."]]);
- takeaway(s,"La prova conferma il ritorno alla logica della manche 1, con la cassa pianificata mese per mese.");
- N(s,"Prova del 20/12.");
-}
-{
  const s=content("","Strategia finale · I nostri membri target");
  const h=[0,3,6,8,10,12,14,16,18,21,23];
  s.addChart(pres.charts.LINE,[
@@ -171,24 +163,14 @@ const N=(s,t)=>s.addNotes(t);
  N(s,"Campana illustrativa.");
 }
 {
- const s=content("","Come l'abbiamo realizzato · Gemini come stratega");
+ const s=content("","Come usiamo Gemini nel codice con Google ADK");
  righe(s,[
- ["Google ADK","L'agente è costruito con Agent Development Kit: sessione, strumenti e ciclo di turno."],
- ["Gemini sceglie","A ogni turno Gemini sceglie fra 4 piani già validi (Equilibrio, Presa, Difesa, Prudente), con vincoli in apertura."],
- ["Gara fra modelli","Helium e 3.5 Flash Lite in parallelo: vince la prima risposta JSON valida entro la scadenza."],
- ["Ripiego deterministico","Se nessun modello risponde in tempo, Python applica il piano calcolato: il turno non salta mai."]
+ ["Agente ADK","Ogni turno è un'esecuzione di un Agent di Google ADK: riceve lo stato della comunità come contesto strutturato."],
+ ["Python prepara le opzioni","Il codice calcola 4 piani già validi (Equilibrio, Presa, Difesa, Prudente): premi, offerte e cassa rispettano i vincoli."],
+ ["Gemini sceglie","Il modello legge rifiuti, rivali e andamento e risponde in JSON vincolato con il piano e il perché."],
+ ["Python esegue","La scelta viene validata e inviata. Se il modello non risponde in tempo, applichiamo il piano calcolato: il turno non salta mai."]
  ]);
- N(s,"Perché LLM: giudizio sul contesto (rifiuti, rivali). Perché non solo LLM: numeri e cassa.");
-}
-{
- const s=content("","Stack tecnico");
- righe(s,[
- ["Python + scipy","Politiche componibili nel pacchetto cer/, ottimizzazione del listino con scipy."],
- ["Difesa da prompt injection","Il testo dell'arena è trattato come dato: l'output di Gemini è JSON vincolato e validato."],
- ["Replay offline","Rigiochiamo le partite registrate per misurare ogni modifica prima della gara."],
- ["139 test","Equivalenza, vincoli di cassa e listino verificati a ogni commit."]
- ]);
- N(s,"Chiusura tecnica.");
+ N(s,"LLM per il giudizio sul contesto, codice per i numeri. Il testo dell'arena è trattato come dato.");
 }
 // Mantieni la palette del file originale anche fuori dall'ambiente di creazione.
 (async()=>{
