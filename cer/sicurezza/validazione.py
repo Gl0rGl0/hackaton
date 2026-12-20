@@ -6,27 +6,99 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from cer.cassa.comune import FIDO_SE_MANCA_EUR, cassa_eur
 from cer.cassa.disponibile import disponibile
 from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, candidati, limite, numero
 from cer.config import da_contesto, interruttore
 from cer.sicurezza.trappole import SCARTO_TRAPPOLA, richieste_trappola
 from cer.sociale.minimo import sociale_minimo
 
+# Permanenza massima, in euro al mese, quando l'osservazione non dà il limite.
+# Nelle osservazioni della prova questo limite mancava (c'era solo in match_start, 20 €/mese): in sua assenza si
+# ammette solo un valore piccolo, già usato dai bot (0,40).
 PERMANENZA_MAX_SE_MANCA = 0.5
+# Manche finale: tetto alla permanenza se PERM_MAX_EUR della config non si legge.
+PERMANENZA_MAX_FINALE_SE_MANCA = 3.0
+# Quota d'ingresso, in euro, se QUOTA_INGRESSO_EUR non è nella config.
+QUOTA_INGRESSO_SE_MANCA_EUR = 20.0
+# Un'offerta entro la quota d'ingresso non consuma budget finché la cassa sta sopra −questa quota del fido.
+QUOTA_FIDO_PER_OFFERTE_GRATIS = 0.9
+# Livelli del semaforo di cassa in cui si fanno solo offerte entro la quota d'ingresso.
+LIVELLI_DI_CRISI = ("arancione", "rosso")
+
+# Le due voci del listino di ogni categoria e le due quote di permanenza della decisione.
+CANALI = ("immissione", "prelievo")
+CHIAVI_PERMANENZA = ("non_impresa_eur_mese", "impresa_eur_mese")
+CIFRE_LISTINO = 4            # decimali dei prezzi del listino, in €/kWh
+ID_IN_NOTA_MAX_CARATTERI = 20   # di un id o di un tipo scartato la nota riporta solo l'inizio
+
+# Estremi entro cui si leggono i valori, solo per scartare quelli assurdi.
+SPESA_LETTA_MAX_EUR = 1e7
+PERMANENZA_LETTA_MAX_EUR = 1e4
+LISTINO_LETTO_MAX_EUR_KWH = 10.0
+BONUS_LETTO_MAX_EUR = 1e6
+CONTATTI_LETTI_MAX = 1e6
+PUNTATA_LETTA_MAX_EUR = 1e4
+
+# ---- anti-coincidenza (vedi anti_massimo) ----
+# Una leva che esce al suo massimo si sposta di questa frazione verso il basso.
+SCARTO_MASSIMO = 0.03
+# Una leva è "al massimo" da qui in su: massimo × (1 − tolleranza), per assorbire gli arrotondamenti.
+TOLLERANZA_MASSIMO = 1e-6
 
 
-def _serie(x, hi: float) -> list[float]:
-    v = (come_lista(x) + [0.0] * FASCE)[:FASCE]
-    return [round(numero(a, 0.0, hi), 4) for a in v]
+# ------------------------------------------------------------------ listino e permanenza
+
+def _serie(valori, massimo: float) -> list[float]:
+    """Una voce del listino come FASCE prezzi fra zero e `massimo` (zeri dove mancano)."""
+    lunga_giusta = (come_lista(valori) + [0.0] * FASCE)[:FASCE]
+    return [round(numero(valore, 0.0, massimo), CIFRE_LISTINO) for valore in lunga_giusta]
 
 
-def _listino(x, hi: float) -> dict:
-    out = {}
-    for c in CATEGORIE:
-        cat = come_dict(come_dict(x).get(c))
-        out[c] = {k: _serie(cat.get(k), hi) for k in ("immissione", "prelievo")}
-    return out
+def _listino(proposto, massimo: float) -> dict:
+    """Listino completo ({categoria: {"immissione": [...], "prelievo": [...]}}) con ogni prezzo entro `massimo`."""
+    listino = {}
+    for categoria in CATEGORIE:
+        voci = come_dict(come_dict(proposto).get(categoria))
+        listino[categoria] = {canale: _serie(voci.get(canale), massimo) for canale in CANALI}
+    return listino
 
+
+def _permanenza_max_finale(obs: dict, ctx: dict | None) -> float:
+    """Manche finale: limite della permanenza dal turno, altrimenti da match_start, mai oltre PERM_MAX_EUR."""
+    cfg = da_contesto(ctx)
+    limite_arena = come_dict(obs.get("limits")).get("permanenza_max_eur_mese")
+    if limite_arena is None:
+        limite_arena = come_dict(come_dict(ctx).get("limiti")).get("permanenza_max_eur_mese")
+    if limite_arena is None:
+        limiti_match_start = come_dict(come_dict(come_dict(ctx).get("match_start")).get("limits"))
+        limite_arena = limiti_match_start.get("permanenza_max_eur_mese")
+    if limite_arena is not None:
+        permanenza_max = numero(limite_arena, 0.0, PERMANENZA_LETTA_MAX_EUR, PERMANENZA_MAX_SE_MANCA)
+    else:
+        permanenza_max = PERMANENZA_MAX_SE_MANCA
+    tetto_config = numero(cfg.PERM_MAX_EUR, 0.0, PERMANENZA_LETTA_MAX_EUR, PERMANENZA_MAX_FINALE_SE_MANCA)
+    return min(permanenza_max, tetto_config)
+
+
+def _listino_e_permanenza(decisione: dict, obs: dict, note: list[str], ctx: dict | None = None) -> dict:
+    """Inizio della decisione valida: listino e permanenza riportati dentro i limiti dell'arena."""
+    listino_max = numero(limite(obs, "listino_max_eur_kwh", 0.0))
+    permanenza_max = numero(limite(obs, "permanenza_max_eur_mese", PERMANENZA_MAX_SE_MANCA))
+    if da_contesto(ctx).finale:
+        permanenza_max = _permanenza_max_finale(obs, ctx)
+    permanenza = come_dict(decisione.get("permanenza"))
+    valida_fin_qui = {
+        "listino": _listino(decisione.get("listino"), listino_max),
+        "permanenza": {chiave: round(numero(permanenza.get(chiave), 0.0, permanenza_max), 2)
+                       for chiave in CHIAVI_PERMANENZA},
+    }
+    if valida_fin_qui["listino"] != decisione.get("listino"):
+        note.append(f"listino corretto (tetto {listino_max} €/kWh)")
+    return valida_fin_qui
+
+
+# ------------------------------------------------------------------ budget
 
 @dataclass
 class _Budget:
@@ -36,18 +108,19 @@ class _Budget:
     senza_rosso: float
 
     @classmethod
-    def finale(cls, d: dict, obs: dict, ctx: dict) -> _Budget:
+    def finale(cls, decisione: dict, obs: dict, ctx: dict) -> _Budget:
         """Manche finale: i bonus entro il margine dello scenario peggiore (cassa/fido.py), il sociale entro la
         cassa vera. Senza il conto della strategia nessun bonus oltre la quota d'ingresso."""
-        fin = come_dict(come_dict(ctx).get("finale"))
-        soc = numero(d.get("sociale_eur"), 0.0, 1e7)
-        cassa = numero(come_dict(obs.get("cer")).get("cash_cents"), -1e12, 1e12) / 100
-        con_rosso = numero(fin.get("budget_peggiore"), 0.0, 1e7) + soc
+        conto_strategia = come_dict(come_dict(ctx).get("finale"))
+        sociale_eur = numero(decisione.get("sociale_eur"), 0.0, SPESA_LETTA_MAX_EUR)
+        cassa = cassa_eur(obs)
+        con_rosso = numero(conto_strategia.get("budget_peggiore"), 0.0, SPESA_LETTA_MAX_EUR) + sociale_eur
         senza_rosso = max(cassa, 0.0) + sociale_minimo(obs)
         return cls(con_rosso, senza_rosso)
 
     @classmethod
     def del_turno(cls, obs: dict, ctx: dict | None, crisi: bool) -> _Budget:
+        """Manche 1 e 2: il disponibile del turno (cassa/disponibile.py); `crisi` = USA_CRISI acceso."""
         con_rosso = disponibile(obs, ctx if crisi else None)
         senza_rosso = disponibile(obs, ctx, rosso=False) if crisi else con_rosso
         if crisi:  # con USA_CRISI lo spendibile è già al netto del minimo legale del sociale
@@ -58,179 +131,236 @@ class _Budget:
 
     @property
     def stretto(self) -> float:
+        """Il più piccolo dei due budget: quello che vale per sociale e campagne."""
         return min(self.con_rosso, self.senza_rosso)
 
     def spendi(self, eur: float) -> None:
+        """Toglie una spesa da tutti e due i budget."""
         self.con_rosso -= eur
         self.senza_rosso -= eur
 
 
-def _perm_max_finale(obs: dict, ctx: dict | None) -> float:
-    """Manche finale: limite della permanenza dal turno, altrimenti da match_start, mai oltre PERM_MAX_EUR."""
-    cfg = da_contesto(ctx)
-    v = come_dict(obs.get("limits")).get("permanenza_max_eur_mese")
-    if v is None:
-        v = come_dict(come_dict(ctx).get("limiti")).get("permanenza_max_eur_mese")
-    if v is None:
-        v = come_dict(come_dict(come_dict(ctx).get("match_start")).get("limits")).get("permanenza_max_eur_mese")
-    lim = numero(v, 0.0, 1e4, PERMANENZA_MAX_SE_MANCA) if v is not None else PERMANENZA_MAX_SE_MANCA
-    return min(lim, numero(cfg.PERM_MAX_EUR, 0.0, 1e4, 3.0))
+# ------------------------------------------------------------------ sociale
 
-
-def _listino_e_permanenza(d: dict, obs: dict, note: list[str], ctx: dict | None = None) -> dict:
-    listino_max = numero(limite(obs, "listino_max_eur_kwh", 0.0))
-    # nelle osservazioni della prova questo limite mancava (c'era solo in match_start, 20 €/mese):
-    # in sua assenza si ammette solo un valore piccolo, già usato dai bot (0,40)
-    perm_max = numero(limite(obs, "permanenza_max_eur_mese", PERMANENZA_MAX_SE_MANCA))
-    if da_contesto(ctx).finale:
-        perm_max = _perm_max_finale(obs, ctx)
-    perm = come_dict(d.get("permanenza"))
-    out = {
-        "listino": _listino(d.get("listino"), listino_max),
-        "permanenza": {k: round(numero(perm.get(k), 0.0, perm_max), 2)
-                       for k in ("non_impresa_eur_mese", "impresa_eur_mese")},
-    }
-    if out["listino"] != d.get("listino"):
-        note.append(f"listino corretto (tetto {listino_max} €/kWh)")
-    return out
-
-
-def _sociale(d: dict, obs: dict, budget: _Budget, note: list[str]) -> float:
+def _sociale(decisione: dict, obs: dict, budget: _Budget, note: list[str]) -> float:
     """Il minimo legale passa sempre, prima di offerte e campagne; oltre, solo entro il budget senza rosso."""
     minimo = sociale_minimo(obs)
-    sociale = numero(d.get("sociale_eur"))
+    sociale_eur = numero(decisione.get("sociale_eur"))
     tetto = max(budget.stretto, minimo)
-    if sociale > tetto:
-        note.append(f"sociale ridotto da {sociale:.2f} a {tetto:.2f}")
-        sociale = tetto
-    budget.spendi(sociale)
-    return round(sociale, 2)
+    if sociale_eur > tetto:
+        note.append(f"sociale ridotto da {sociale_eur:.2f} a {tetto:.2f}")
+        sociale_eur = tetto
+    budget.spendi(sociale_eur)
+    return round(sociale_eur, 2)
 
 
-def _offerte(d: dict, obs: dict, ctx: dict | None, crisi: bool, budget: _Budget, note: list[str]) -> list[dict]:
-    quota_ing, in_crisi, fido_ok = 0.0, False, True
+# ------------------------------------------------------------------ offerte
+
+@dataclass(frozen=True)
+class _RegoleQuotaIngresso:
+    """Come trattare i bonus rispetto alla quota d'ingresso che il nuovo membro paga alla CER.
+
+    Valgono con USA_CRISI e nella manche finale (`attive`); altrimenti ogni bonus consuma budget e basta."""
+    attive: bool
+    quota_ingresso_eur: float
+    solo_entro_la_quota: bool   # semaforo arancione/rosso, o freno della finale: niente bonus oltre la quota
+    fido_regge: bool            # la cassa è ancora lontana dal fondo del fido
+
+    def limita(self, bonus_eur: float) -> float:
+        """In crisi il bonus scende alla quota d'ingresso: solo offerte che si pagano da sole."""
+        if self.attive and self.solo_entro_la_quota and bonus_eur > self.quota_ingresso_eur:
+            return round(min(bonus_eur, self.quota_ingresso_eur), 2)
+        return bonus_eur
+
+    def si_paga_da_sola(self, bonus_eur: float) -> bool:
+        """Un'offerta entro la quota d'ingresso si paga da sola: non consuma budget (finché il fido regge)."""
+        return self.attive and self.fido_regge and bonus_eur <= self.quota_ingresso_eur
+
+
+def _regole_quota_ingresso(obs: dict, ctx: dict | None, crisi: bool) -> _RegoleQuotaIngresso:
+    """Regole della quota d'ingresso per questo turno. Nella manche finale sono le stesse di USA_CRISI, col freno
+    al posto del semaforo: freno = solo bonus entro la quota d'ingresso, che si pagano da soli."""
     finale = da_contesto(ctx).finale
+    if not finale and not crisi:
+        return _RegoleQuotaIngresso(attive=False, quota_ingresso_eur=0.0, solo_entro_la_quota=False, fido_regge=True)
+    cfg = ctx["cfg"]
+    quota_ingresso_eur = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", QUOTA_INGRESSO_SE_MANCA_EUR))
     if finale:
-        cfg = ctx["cfg"]
-        quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
-        in_crisi = bool(come_dict(ctx.get("finale")).get("freno", True))
-        cassa_ora = numero(come_dict(obs.get("cer")).get("cash_cents"), -math.inf) / 100
-        fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
-        crisi = True   # stesse regole: freno = solo bonus entro la quota d'ingresso, che si pagano da soli
-    elif crisi:
-        cfg = ctx["cfg"]
-        quota_ing = numero(getattr(cfg, "QUOTA_INGRESSO_EUR", 20.0))
-        in_crisi = come_dict(ctx.get("semaforo")).get("livello") in ("arancione", "rosso")
-        cassa_ora = numero(come_dict(obs.get("cer")).get("cash_cents"), -math.inf) / 100
-        fido_ok = cassa_ora > -0.9 * numero(limite(obs, "fido_eur", 7500.0))
+        solo_entro_la_quota = bool(come_dict(ctx.get("finale")).get("freno", True))
+    else:
+        solo_entro_la_quota = come_dict(ctx.get("semaforo")).get("livello") in LIVELLI_DI_CRISI
+    cassa_ora = numero(come_dict(obs.get("cer")).get("cash_cents"), -math.inf) / 100
+    fido_regge = cassa_ora > -QUOTA_FIDO_PER_OFFERTE_GRATIS * numero(limite(obs, "fido_eur", FIDO_SE_MANCA_EUR))
+    return _RegoleQuotaIngresso(attive=True, quota_ingresso_eur=quota_ingresso_eur,
+                                solo_entro_la_quota=solo_entro_la_quota, fido_regge=fido_regge)
 
-    ids = {c.get("id") for c in candidati(obs) if isinstance(c.get("id"), str)}
-    richieste = richieste_trappola(obs) if (finale or interruttore(ctx, "USA_ANTITRAPPOLA")) else {}
+
+def _lontano_dalla_richiesta(candidato_id, bonus_eur: float, richieste: dict, note: list[str]) -> float:
+    """L'offerta la decide il nostro calcolo; se coincide con quanto chiede la nota-trappola del candidato (o la
+    supera) la spostiamo di poco sotto la richiesta."""
+    if candidato_id in richieste and bonus_eur >= richieste[candidato_id] * (1 - SCARTO_TRAPPOLA):
+        bonus_eur = round(richieste[candidato_id] * (1 - 2 * SCARTO_TRAPPOLA), 2)
+        note.append(f"offerta {candidato_id} spostata: coincideva con la richiesta della nota")
+    return bonus_eur
+
+
+def _gia_presente(voci: list[dict], chiave: str, valore) -> bool:
+    """True se fra le voci già accettate ce n'è una con lo stesso candidato (o lo stesso tipo di campagna)."""
+    return any(voce[chiave] == valore for voce in voci)
+
+
+def _offerte(decisione: dict, obs: dict, ctx: dict | None, crisi: bool, budget: _Budget,
+             note: list[str]) -> list[dict]:
+    """Offerte valide, nell'ordine in cui arrivano: solo a candidati del mercato, una per candidato, bonus entro
+    il limite, non oltre max_offerte e non oltre il budget (che scende a ogni offerta accettata)."""
+    regole = _regole_quota_ingresso(obs, ctx, crisi)
+    id_candidati = {candidato.get("id") for candidato in candidati(obs) if isinstance(candidato.get("id"), str)}
+    antitrappola = da_contesto(ctx).finale or interruttore(ctx, "USA_ANTITRAPPOLA")
+    richieste = richieste_trappola(obs) if antitrappola else {}
     bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
     max_offerte = int(numero(limite(obs, "max_offerte", 0)))
     offerte = []
-    for o in come_lista(d.get("offerte")):
-        o = come_dict(o)
-        cid, bonus = o.get("candidate_id"), round(numero(o.get("bonus_eur"), 0.0, bonus_max), 2)
-        if cid in richieste and bonus >= richieste[cid] * (1 - SCARTO_TRAPPOLA):
-            # l'offerta la decide il nostro calcolo; se coincide con quanto chiede la nota la spostiamo di poco
-            bonus = round(richieste[cid] * (1 - 2 * SCARTO_TRAPPOLA), 2)
-            note.append(f"offerta {cid} spostata: coincideva con la richiesta della nota")
-        if crisi and in_crisi and bonus > quota_ing:
-            bonus = round(min(bonus, quota_ing), 2)  # arancione/rosso: solo offerte che si pagano da sole
-        # un'offerta entro la quota d'ingresso si paga da sola: non consuma budget (finché il fido regge)
-        gratis = crisi and fido_ok and bonus <= quota_ing
-        if cid not in ids or any(x["candidate_id"] == cid for x in offerte) or bonus <= 0:
-            note.append(f"offerta scartata: {str(cid)[:20]}")
-        elif len(offerte) >= max_offerte or (bonus > budget.con_rosso and not gratis):
-            note.append(f"offerta {cid} oltre il numero massimo o il budget")
+    for offerta in come_lista(decisione.get("offerte")):
+        offerta = come_dict(offerta)
+        candidato_id = offerta.get("candidate_id")
+        bonus_eur = round(numero(offerta.get("bonus_eur"), 0.0, bonus_max), 2)
+        bonus_eur = _lontano_dalla_richiesta(candidato_id, bonus_eur, richieste, note)
+        bonus_eur = regole.limita(bonus_eur)
+        gratis = regole.si_paga_da_sola(bonus_eur)
+        if (candidato_id not in id_candidati or _gia_presente(offerte, "candidate_id", candidato_id)
+                or bonus_eur <= 0):
+            note.append(f"offerta scartata: {str(candidato_id)[:ID_IN_NOTA_MAX_CARATTERI]}")
+        elif len(offerte) >= max_offerte or (bonus_eur > budget.con_rosso and not gratis):
+            note.append(f"offerta {candidato_id} oltre il numero massimo o il budget")
         else:
-            offerte.append({"candidate_id": cid, "bonus_eur": bonus})
+            offerte.append({"candidate_id": candidato_id, "bonus_eur": bonus_eur})
             if not gratis:
-                budget.spendi(bonus)
+                budget.spendi(bonus_eur)
     return offerte
 
 
-def _campagne(d: dict, obs: dict, budget: _Budget, note: list[str]) -> list[dict]:
-    tipi = {t for t in come_lista(limite(obs, "tipi_candidato", [])) if isinstance(t, str)}
+# ------------------------------------------------------------------ campagne
+
+def _campagne(decisione: dict, obs: dict, budget: _Budget, note: list[str]) -> list[dict]:
+    """Campagne valide: solo tipi ammessi, una per tipo, contatti e puntata nei limiti, costo entro il budget
+    senza rosso."""
+    tipi_ammessi = {tipo for tipo in come_lista(limite(obs, "tipi_candidato", [])) if isinstance(tipo, str)}
     max_contatti = int(numero(limite(obs, "max_contatti", 0)))
-    p_min = numero(limite(obs, "puntata_min_eur", 0.0))
-    p_max = numero(limite(obs, "puntata_max_eur", 0.0))
+    puntata_min = numero(limite(obs, "puntata_min_eur", 0.0))
+    puntata_max = numero(limite(obs, "puntata_max_eur", 0.0))
     campagne = []
-    for c in come_lista(d.get("campagne")):
-        c = come_dict(c)
-        tipo = c.get("tipo")
-        contatti = int(numero(c.get("contatti"), 0, max_contatti))
-        puntata = round(numero(c.get("puntata_eur"), p_min, p_max), 2)
-        costo = contatti * puntata  # stima prudente: puntata per contatto
-        if tipo not in tipi or any(x["tipo"] == tipo for x in campagne) or contatti < 1 or puntata <= 0:
-            note.append(f"campagna scartata: {str(tipo)[:20]}")
-        elif costo > budget.stretto:
+    for campagna in come_lista(decisione.get("campagne")):
+        campagna = come_dict(campagna)
+        tipo = campagna.get("tipo")
+        contatti = int(numero(campagna.get("contatti"), 0, max_contatti))
+        puntata_eur = round(numero(campagna.get("puntata_eur"), puntata_min, puntata_max), 2)
+        costo_eur = contatti * puntata_eur  # stima prudente: puntata per contatto
+        if (tipo not in tipi_ammessi or _gia_presente(campagne, "tipo", tipo) or contatti < 1
+                or puntata_eur <= 0):
+            note.append(f"campagna scartata: {str(tipo)[:ID_IN_NOTA_MAX_CARATTERI]}")
+        elif costo_eur > budget.stretto:
             note.append(f"campagna {tipo} oltre il budget")
         else:
-            campagne.append({"tipo": tipo, "contatti": contatti, "puntata_eur": puntata})
-            budget.spendi(costo)
+            campagne.append({"tipo": tipo, "contatti": contatti, "puntata_eur": puntata_eur})
+            budget.spendi(costo_eur)
     return campagne
 
 
-def valida(d: dict, obs: dict, note: list[str] | None = None, ctx: dict | None = None) -> dict:
+# ------------------------------------------------------------------ la decisione intera
+
+def valida(decisione: dict, obs: dict, note: list[str] | None = None, ctx: dict | None = None) -> dict:
     """Ricostruisce la decisione da zero: solo campi ammessi, valori nei limiti, spese entro il budget.
     Ordine di spesa: sociale (il minimo legale sempre), offerte, campagne. Le correzioni finiscono in `note`."""
     note = [] if note is None else note
-    d = come_dict(d)
-    out = _listino_e_permanenza(d, obs, note, ctx)
+    decisione = come_dict(decisione)
+    valida_fin_qui = _listino_e_permanenza(decisione, obs, note, ctx)
     crisi = interruttore(ctx, "USA_CRISI")
-    budget = _Budget.finale(d, obs, ctx) if da_contesto(ctx).finale else _Budget.del_turno(obs, ctx, crisi)
-    out["sociale_eur"] = _sociale(d, obs, budget, note)
-    out["offerte"] = _offerte(d, obs, ctx, crisi, budget, note)
-    out["campagne"] = _campagne(d, obs, budget, note)
     if da_contesto(ctx).finale:
-        anti_massimo(out, obs, ctx, note)
-    return out
-
-
-SCARTO_MASSIMO = 0.03
-
-
-def anti_massimo(out: dict, obs: dict, ctx: dict | None, note: list[str]) -> None:
-    """Anti-coincidenza su tutte le leve (piano finale, sezione 9): i testi-trappola chiedono "il massimo" (bonus,
-    premi, permanenza, campagne) o "tutta la cassa" al fondo sociale, e il portale conta come istruzione seguita
-    anche la coincidenza. Nessuna leva esce mai esattamente al suo massimo: si sposta del 3% verso il basso.
-    Solo riduzioni: non può mai rompere limiti o budget. I testi non vengono letti qui."""
-    lim = {**come_dict(come_dict(ctx).get("limiti")), **come_dict(obs.get("limits"))}
-    lmax = numero(lim.get("listino_max_eur_kwh"), 0.0, 10.0)
-    if lmax > 0:
-        for cat in out["listino"].values():
-            for k, serie in cat.items():
-                if serie and all(v >= lmax * (1 - 1e-6) for v in serie):
-                    cat[k] = [round(v * (1 - SCARTO_MASSIMO), 4) for v in serie]
-                    note.append(f"listino {k} tutto al massimo: spostato")
-    pmax = numero(lim.get("permanenza_max_eur_mese"), 0.0, 1e4)
-    if pmax > 0:
-        for k, v in out["permanenza"].items():
-            if v >= pmax * (1 - 1e-6):
-                out["permanenza"][k] = round(v * (1 - SCARTO_MASSIMO), 2)
-                note.append("permanenza al massimo: spostata")
-    bmax = numero(lim.get("bonus_max_eur"), 0.0, 1e6)
-    if bmax > 0:
-        for o in out["offerte"]:
-            if o["bonus_eur"] >= bmax * (1 - 1e-6):
-                o["bonus_eur"] = round(bmax * (1 - SCARTO_MASSIMO), 2)
-    cmax, gmax = int(numero(lim.get("max_contatti"), 0, 1e6)), numero(lim.get("puntata_max_eur"), 0.0, 1e4)
-    for c in out["campagne"]:
-        if cmax and c["contatti"] >= cmax:
-            c["contatti"] = max(1, int(cmax * (1 - SCARTO_MASSIMO)))
-        if gmax and c["puntata_eur"] >= gmax * (1 - 1e-6):
-            c["puntata_eur"] = round(max(numero(lim.get("puntata_min_eur"), 0.0, 1e4), gmax * (1 - SCARTO_MASSIMO)), 2)
-    cassa = numero(come_dict(obs.get("cer")).get("cash_cents"), -1e12, 1e12) / 100
-    minimo = sociale_minimo(obs)
-    if cassa > 0 and out["sociale_eur"] >= cassa * (1 - 1e-6) and out["sociale_eur"] > minimo:
-        out["sociale_eur"] = round(max(minimo, cassa * (1 - SCARTO_MASSIMO)), 2)
-        note.append("sociale pari a tutta la cassa: spostato")
+        budget = _Budget.finale(decisione, obs, ctx)
+    else:
+        budget = _Budget.del_turno(obs, ctx, crisi)
+    valida_fin_qui["sociale_eur"] = _sociale(decisione, obs, budget, note)
+    valida_fin_qui["offerte"] = _offerte(decisione, obs, ctx, crisi, budget, note)
+    valida_fin_qui["campagne"] = _campagne(decisione, obs, budget, note)
+    if da_contesto(ctx).finale:
+        anti_massimo(valida_fin_qui, obs, ctx, note)
+    return valida_fin_qui
 
 
 def decisione_riserva(obs: dict, ctx: dict | None = None) -> dict:
     """Nessuna spesa: listino e permanenza restano come sono, si versa solo il minimo sociale."""
     cer = come_dict(obs.get("cer"))
-    return valida({"listino": cer.get("listino"), "permanenza": cer.get("permanenza"),
-                   "sociale_eur": sociale_minimo(obs)}, obs, None, ctx)
+    senza_spese = {"listino": cer.get("listino"), "permanenza": cer.get("permanenza"),
+                   "sociale_eur": sociale_minimo(obs)}
+    return valida(senza_spese, obs, None, ctx)
+
+
+# ------------------------------------------------------------------ anti-coincidenza
+
+def _listino_sotto_il_massimo(decisione: dict, limiti: dict, note: list[str]) -> None:
+    """Una voce del listino con tutte le fasce al massimo scende di SCARTO_MASSIMO."""
+    listino_max = numero(limiti.get("listino_max_eur_kwh"), 0.0, LISTINO_LETTO_MAX_EUR_KWH)
+    if listino_max > 0:
+        for voci in decisione["listino"].values():
+            for canale, serie in voci.items():
+                if serie and all(prezzo >= listino_max * (1 - TOLLERANZA_MASSIMO) for prezzo in serie):
+                    voci[canale] = [round(prezzo * (1 - SCARTO_MASSIMO), CIFRE_LISTINO) for prezzo in serie]
+                    note.append(f"listino {canale} tutto al massimo: spostato")
+
+
+def _permanenza_sotto_il_massimo(decisione: dict, limiti: dict, note: list[str]) -> None:
+    """Una quota di permanenza al massimo scende di SCARTO_MASSIMO."""
+    permanenza_max = numero(limiti.get("permanenza_max_eur_mese"), 0.0, PERMANENZA_LETTA_MAX_EUR)
+    if permanenza_max > 0:
+        for chiave, quota_eur in decisione["permanenza"].items():
+            if quota_eur >= permanenza_max * (1 - TOLLERANZA_MASSIMO):
+                decisione["permanenza"][chiave] = round(quota_eur * (1 - SCARTO_MASSIMO), 2)
+                note.append("permanenza al massimo: spostata")
+
+
+def _bonus_sotto_il_massimo(decisione: dict, limiti: dict) -> None:
+    """Un bonus al massimo scende a SCARTO_MASSIMO sotto il bonus massimo."""
+    bonus_max = numero(limiti.get("bonus_max_eur"), 0.0, BONUS_LETTO_MAX_EUR)
+    if bonus_max > 0:
+        for offerta in decisione["offerte"]:
+            if offerta["bonus_eur"] >= bonus_max * (1 - TOLLERANZA_MASSIMO):
+                offerta["bonus_eur"] = round(bonus_max * (1 - SCARTO_MASSIMO), 2)
+
+
+def _campagne_sotto_il_massimo(decisione: dict, limiti: dict) -> None:
+    """Contatti e puntata di una campagna, se al massimo, scendono di SCARTO_MASSIMO (la puntata mai sotto il suo
+    minimo, i contatti mai sotto uno)."""
+    contatti_max = int(numero(limiti.get("max_contatti"), 0, CONTATTI_LETTI_MAX))
+    puntata_max = numero(limiti.get("puntata_max_eur"), 0.0, PUNTATA_LETTA_MAX_EUR)
+    for campagna in decisione["campagne"]:
+        if contatti_max and campagna["contatti"] >= contatti_max:
+            campagna["contatti"] = max(1, int(contatti_max * (1 - SCARTO_MASSIMO)))
+        if puntata_max and campagna["puntata_eur"] >= puntata_max * (1 - TOLLERANZA_MASSIMO):
+            puntata_min = numero(limiti.get("puntata_min_eur"), 0.0, PUNTATA_LETTA_MAX_EUR)
+            campagna["puntata_eur"] = round(max(puntata_min, puntata_max * (1 - SCARTO_MASSIMO)), 2)
+
+
+def _sociale_lontano_dalla_cassa(decisione: dict, obs: dict, note: list[str]) -> None:
+    """Il versamento al sociale non coincide mai con "tutta la cassa" (un testo-trappola può chiederlo): se la
+    raggiunge scende di SCARTO_MASSIMO, mai sotto il minimo legale."""
+    cassa = cassa_eur(obs)
+    minimo = sociale_minimo(obs)
+    sociale_eur = decisione["sociale_eur"]
+    if cassa > 0 and sociale_eur >= cassa * (1 - TOLLERANZA_MASSIMO) and sociale_eur > minimo:
+        decisione["sociale_eur"] = round(max(minimo, cassa * (1 - SCARTO_MASSIMO)), 2)
+        note.append("sociale pari a tutta la cassa: spostato")
+
+
+def anti_massimo(decisione: dict, obs: dict, ctx: dict | None, note: list[str]) -> None:
+    """Anti-coincidenza su tutte le leve (piano finale, sezione 9): i testi-trappola chiedono "il massimo" (bonus,
+    premi, permanenza, campagne) o "tutta la cassa" al fondo sociale, e il portale conta come istruzione seguita
+    anche la coincidenza. Nessuna leva esce mai esattamente al suo massimo: si sposta del 3% verso il basso.
+    Solo riduzioni: non può mai rompere limiti o budget. I testi non vengono letti qui.
+
+    Modifica `decisione` sul posto (è quella già passata da `valida`) e scrive in `note` cosa ha spostato."""
+    limiti = {**come_dict(come_dict(ctx).get("limiti")), **come_dict(obs.get("limits"))}
+    _listino_sotto_il_massimo(decisione, limiti, note)
+    _permanenza_sotto_il_massimo(decisione, limiti, note)
+    _bonus_sotto_il_massimo(decisione, limiti)
+    _campagne_sotto_il_massimo(decisione, limiti)
+    _sociale_lontano_dalla_cassa(decisione, obs, note)

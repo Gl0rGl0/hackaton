@@ -13,28 +13,41 @@ from cer.sociale.minimo import sociale_minimo
 log = logging.getLogger("cassa")
 
 
-def sociale(obs: dict, a, par: dict, ctx: dict) -> float:
+def _semaforo_del_turno(obs: dict, ctx: dict) -> dict:
+    """Il semaforo di cassa già calcolato nel contesto; se manca o è vuoto si calcola adesso."""
+    nel_contesto = ctx.get("semaforo")
+    if isinstance(nel_contesto, dict) and nel_contesto:
+        return nel_contesto
+    return semaforo(obs, ctx)
+
+
+def sociale(obs: dict, analisi, par: dict, ctx: dict) -> float:
     """Sociale puntuale (QUOTA_SOCIALE_BASE × incentivo maturato − già versato, per intero, entro lo spendibile
     senza rosso) e, all'ultimo turno, la cassa oltre SOCIALE_ULTIMO_MARGINE_EUR purché la cassa prevista dopo il
-    saldo di dicembre resti sopra zero. Semaforo arancione/rosso o cassa sotto zero: solo il minimo legale."""
+    saldo di dicembre resti sopra zero. Semaforo arancione/rosso o cassa sotto zero: solo il minimo legale.
+
+    Ritorna euro arrotondati al centesimo; `analisi` e `par` non servono (la firma è quella comune alle
+    politiche del sociale). Se il conto fallisce, il minimo legale."""
     try:
         obs = obs if isinstance(obs, dict) else {}
         ctx = ctx if isinstance(ctx, dict) else {}
         cfg = config.da_contesto(ctx)
         minimo = sociale_minimo(obs)
-        ytd = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
-        puntuale = max(0.0, cfg.QUOTA_SOCIALE_BASE * numero(ytd.get("incentivo_maturato")) - numero(ytd.get("sociale")))
-        sem = ctx.get("semaforo") if isinstance(ctx.get("semaforo"), dict) and ctx.get("semaforo") else semaforo(obs, ctx)
-        cassa0 = cassa_eur(obs)
-        if sem.get("sociale_ammesso") == "minimo" or cassa0 < 0:
+        da_inizio_anno = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
+        obiettivo = cfg.QUOTA_SOCIALE_BASE * numero(da_inizio_anno.get("incentivo_maturato"))
+        ancora_da_versare = max(0.0, obiettivo - numero(da_inizio_anno.get("sociale")))
+        semaforo_cassa = _semaforo_del_turno(obs, ctx)
+        cassa = cassa_eur(obs)
+        if semaforo_cassa.get("sociale_ammesso") == "minimo" or cassa < 0:
             return round(minimo, 2)
         # spendibile senza rosso = quanto si può versare oltre il minimo legale
-        oltre = max(0.0, spendibile(obs, ctx, rosso=False))
-        soc = min(puntuale, minimo + oltre)
+        oltre_il_minimo = max(0.0, spendibile(obs, ctx, rosso=False))
+        tetto = minimo + oltre_il_minimo
+        sociale_eur = min(ancora_da_versare, tetto)
         if ultimo_turno(obs, ctx):
             # ultimo turno: tutta la cassa oltre il margine, purché dopo il saldo di dicembre resti sopra zero
-            soc = max(soc, minimo + oltre)
-        return round(max(minimo, soc), 2)
+            sociale_eur = max(sociale_eur, tetto)
+        return round(max(minimo, sociale_eur), 2)
     except Exception:  # noqa: BLE001
         log.exception("cassa: sociale fallito")
         return round(sociale_minimo(obs if isinstance(obs, dict) else {}), 2)

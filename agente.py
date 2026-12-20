@@ -8,7 +8,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent / ".env")
+RADICE = Path(__file__).parent
+
+# Il .env va caricato prima di importare il pacchetto cer: cer.config legge le variabili d'ambiente all'import.
+load_dotenv(RADICE / ".env")
 
 from arena_client import ArenaClient  # noqa: E402
 from cer.registrazione import versione_codice  # noqa: E402
@@ -19,8 +22,10 @@ log = logging.getLogger("agente")
 
 
 def main() -> None:
+    """Collega l'Agente all'arena e resta in ascolto: a ogni osservazione risponde `Agente.decide`, gli altri
+    messaggi (inizio e fine partita, ack) vanno ad `Agente.evento`."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    agente = Agente(usa_gemini=USA_GEMINI, versione=versione_codice(Path(__file__).parent))
+    agente = Agente(usa_gemini=USA_GEMINI, versione=versione_codice(RADICE))
     agente.client = ArenaClient(
         os.environ["ARENA_URL"],
         os.environ["ARENA_TOKEN"],
