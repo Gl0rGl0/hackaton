@@ -40,6 +40,10 @@ ORIZZONTE_FINALE = 12      # turni di margine contati per un nuovo membro (manch
 PRUDENZA_COSTO = 0.2       # costo atteso di un bonus: bonus × min(1, p + 0,2)
 BONUS_SU_MARGINE_MAX = 0.5
 INDUSTRIA = "piccola_industria"
+RISERVA_RIENTRO_MIN = 500.0
+RISERVA_RIENTRO_ACCONTO = 0.2
+TOLLERANZA_DURA = 1500.0   # oltre il pavimento di tanto si taglia anche il prelievo di giorno delle imprese
+QUOTA_PAREGGIO = 0.85      # il pareggio spende fino all'85% dell'incentivo atteso (M2: 71-75% dei casi pari al rivale contro 54-63% con 0,75)
 
 
 def stato(ctx) -> dict:
@@ -109,6 +113,15 @@ def tetti_finale(listino, a, obs, membri, par, perm_costo, info, ctx) -> None:
     quota = 0.55 if frenato else cfg.QUOTA_PREMI_MAX
     listino_base.applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx, disp=disp, quota_max=quota,
                               imprese_anno=True)
+    if not frenato:  # pareggio mirato del miglior rivale sui segmenti che rendono, entro la spesa ammessa
+        from cer.listino import pareggio
+        entrata = numero(info.get("entrata_attesa"))
+        # premi entro QUOTA_PAREGGIO dell'incentivo atteso; d'inverno (pavimento sotto zero) anche un po' di cassa
+        inverno = fido.pavimento(ctx, oggi) <= -2000
+        spesa = max(costo_listino(listino, membri), QUOTA_PAREGGIO * entrata + (0.15 * disp if inverno else 0.0))
+        perm = {"non_impresa": par["permanenza_eur_mese"],
+                "impresa": par.get("permanenza_imprese_eur_mese", par["permanenza_eur_mese"])}
+        pareggio.pareggia(listino, a, obs, membri, perm, spesa, info)
     rientro(listino, a, obs, membri, ctx, info)
     s = stato(ctx)
     s["freno"] = frenato
@@ -116,45 +129,84 @@ def tetti_finale(listino, a, obs, membri, par, perm_costo, info, ctx) -> None:
     info["freno"] = frenato
 
 
-def _costo_canale(listino, membri, canale: str) -> float:
+def _leve_rientro(a) -> list[tuple[str, str, tuple[int, ...], float]]:
+    """Ordine dei tagli (piano, sezione 6): immissione nelle ore sature, poi il resto dell'immissione fino a metà,
+    poi il prelievo dei privati, poi il prelievo delle imprese fino a metà, infine tutto."""
+    sature = tuple(f for f in range(FASCE) if a.m_imm[f] < 0.5)
+    altre = tuple(f for f in range(FASCE) if f not in sature)
+    tutte = tuple(range(FASCE))
+    return [("*", "immissione", sature, 1.0), ("*", "immissione", altre, 0.5),
+            ("non_impresa", "prelievo", tutte, 0.5), ("impresa", "prelievo", tutte, 0.5),
+            ("*", "immissione", tutte, 1.0), ("*", "prelievo", tutte, 1.0)]
+
+
+def _costo_leva(listino, membri, cat, canale, fasce) -> float:
     chiave = "imm" if canale == "immissione" else "pre"
-    return sum(listino[m["cat"]][canale][f] * m[chiave][f] for m in membri for f in range(FASCE))
+    return sum(listino[m["cat"]][canale][f] * m[chiave][f] for m in membri
+               if cat == "*" or m["cat"] == cat for f in fasce)
 
 
-def rientro(listino, a, obs, membri, ctx, info, giri: int = 4) -> None:
-    """Il listino resta dentro la cassa prevista: se un saldo dei prossimi tre (scenario base, con il sole
-    stagionale che cala in autunno) scende sotto il pavimento per data, si taglia prima l'immissione (fino a
-    metà) e poi tutto. È la difesa dal crollo dell'acconto di novembre (prova di cer_05 chiusa a −8.980 €)."""
+def _taglia(listino, membri, leve, togli: float, tagli: list) -> float:
+    for cat, canale, fasce, massimo in leve:
+        if togli <= 1e-6 or not fasce:
+            continue
+        c = _costo_leva(listino, membri, cat, canale, fasce)
+        if c <= 1e-6:
+            continue
+        f = max(1.0 - massimo, 1.0 - togli / c)
+        for k in listino:
+            if cat in ("*", k):
+                listino[k][canale] = [round(v * f, 4) if i in fasce else v for i, v in enumerate(listino[k][canale])]
+        togli -= (1.0 - f) * c
+        tagli.append((cat, canale, len(fasce), round(f, 3)))
+    return togli
+
+
+def _scarto(listino, a, obs, membri, ctx, riserva_su: bool) -> tuple[float, float]:
+    """(euro di listino del turno da togliere, costo attuale) perché i prossimi tre saldi base restino sopra il
+    pavimento per data (più una riserva per l'errore di previsione se riserva_su, meno TOLLERANZA_DURA se no)."""
+    costo = costo_listino(listino, membri)
+    if costo <= 1e-6:
+        return 0.0, costo
+    prev = previsione(obs, ctx, costo / max(a.giorni, 1.0), None, 0.0)
+    saldi = [x for x in (_d(prev).get("saldi") or []) if isinstance(x, dict)]
+    peggio, idx = 0.0, -1
+    for i, x in enumerate(saldi):
+        if riserva_su:  # margine per l'errore della previsione (misurato fino a 1.500 € a saldo sulla manche 1)
+            extra = max(RISERVA_RIENTRO_MIN, RISERVA_RIENTRO_ACCONTO * numero(x.get("acconto")))
+        else:
+            extra = -TOLLERANZA_DURA
+        m = numero(x.get("base"), -1e9, 1e9) - fido.pavimento(ctx, data(x.get("data"))) - extra
+        if m < peggio:
+            peggio, idx = m, i
+    if idx < 0:
+        return 0.0, costo
+    premi = sum(numero(x.get("premi")) for x in saldi[:idx + 1])
+    if premi <= 1e-6:
+        return 0.0, costo
+    return min(1.0, 1.1 * -peggio / premi) * costo, costo
+
+
+def rientro(listino, a, obs, membri, ctx, info, giri: int = 3) -> None:
+    """Il listino resta dentro la cassa prevista (scenario base, con il sole stagionale che cala in autunno: la
+    prova di cer_05 è finita a −8.980 € per il crollo dell'acconto di novembre). Due livelli:
+    - pavimento per data più una riserva: si taglia l'immissione nelle ore sature, poi metà del resto
+      dell'immissione, metà del prelievo dei privati e metà di quello delle imprese;
+    - solo se la previsione va oltre il pavimento di TOLLERANZA_DURA si taglia tutto il resto.
+    Così il premio sul prelievo di giorno delle imprese (che tiene i membri: manche 2) resta almeno a metà."""
     try:
-        tagli = []
+        tagli: list = []
+        leve = _leve_rientro(a)
+        togli, _c = _scarto(listino, a, obs, membri, ctx, True)   # una volta sola: i tagli a metà non si sommano
+        if togli > 1e-6:
+            _taglia(listino, membri, leve[:4], togli, tagli)
         for _ in range(giri):
-            costo = costo_listino(listino, membri)
-            if costo <= 1e-6:
+            togli, _c = _scarto(listino, a, obs, membri, ctx, False)
+            if togli <= 1e-6:
                 break
-            prev = previsione(obs, ctx, costo / max(a.giorni, 1.0), None, 0.0)
-            saldi = [x for x in (_d(prev).get("saldi") or []) if isinstance(x, dict)]
-            peggio, idx = 0.0, -1
-            for i, x in enumerate(saldi):
-                m = numero(x.get("base"), -1e9, 1e9) - fido.pavimento(ctx, data(x.get("data")))
-                if m < peggio:
-                    peggio, idx = m, i
-            if idx < 0:
-                break
-            premi = sum(numero(x.get("premi")) for x in saldi[:idx + 1])
-            if premi <= 1e-6:
-                break
-            serve = min(1.0, 1.1 * -peggio / premi)          # quota dei premi del periodo da togliere
-            c_imm = _costo_canale(listino, membri, "immissione")
-            togli = serve * costo
-            f_imm = max(0.5, 1.0 - togli / c_imm) if c_imm > 0 else 1.0
-            togli -= (1.0 - f_imm) * c_imm
-            f_tutto = max(0.0, 1.0 - togli / max(costo - (1.0 - f_imm) * c_imm, 1e-6)) if togli > 1e-6 else 1.0
-            for cat in listino:
-                listino[cat]["immissione"] = [round(v * f_imm * f_tutto, 4) for v in listino[cat]["immissione"]]
-                listino[cat]["prelievo"] = [round(v * f_tutto, 4) for v in listino[cat]["prelievo"]]
-            tagli.append((round(f_imm, 3), round(f_tutto, 3)))
+            _taglia(listino, membri, leve, togli, tagli)
         if tagli:
-            info["rientro"] = tagli
+            info["rientro"] = tagli[:12]
     except Exception:  # noqa: BLE001
         log.exception("finale: rientro fallito")
 
