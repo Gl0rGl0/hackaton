@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 
-from cer.comuni import FASCE, _d, limite, numero
+from cer.comuni import FASCE, come_dict, limite, numero
 from cer.mercato import (FRAZIONE_IMMESSA, PR_FOTOVOLTAICO, PROFILO_CONSUMO, candidati_puliti, costo_listino,
                          listini_concorrenti, profili_tipo, solare_fasce, valore_listino)
 from cer.osservazione.analisi import PRODUTTORI
@@ -54,22 +54,23 @@ def _kwh_candidato(c: dict, a, solare: list[float], profili: dict) -> tuple[list
 
 def _attivo(canale: str, a, soglia: float) -> bool:
     """Il segmento rende solo dove l'energia in più sarebbe condivisa (fasce 8-16)."""
-    marg = a.m_imm if canale == "immissione" else a.m_pre
+    marg = a.marginale_immissione if canale == "immissione" else a.marginale_prelievo
     return (marg[2] + marg[3]) / 2 >= soglia
 
 
 def profili_segmento(a, obs, membri, tipi, cat, nostro_id) -> list[dict]:
-    """[{"imm", "pre", "theta", "peso", "rivali"}]: i nostri membri (si tengono) e i candidati contattabili
+    """[{"immissione", "prelievo", "theta", "peso", "rivali"}]: i nostri membri (si tengono) e i candidati contattabili
     (si prendono). rivali = None per confrontare con tutti i concorrenti, oppure l'id della CER d'origine."""
     out = []
     for m in membri:
-        if m["tipo"] in tipi and m["cat"] == cat:
-            peso = sum(m["pre"]) + sum(m["imm"])
+        if m["tipo"] in tipi and m["categoria"] == cat:
+            peso = sum(m["prelievo"]) + sum(m["immissione"])
             if peso > 0.5:
-                out.append({"imm": m["imm"], "pre": m["pre"], "theta": THETA_TENERE, "peso": peso, "rivali": None})
+                out.append({"immissione": m["immissione"], "prelievo": m["prelievo"], "theta": THETA_TENERE, "peso": peso,
+                            "rivali": None})
     solare = solare_fasce(obs)
     if sum(solare) <= 0:
-        solare = [x * a.giorni for x in a.kwh_per_kwp_f]
+        solare = [x * a.giorni for x in a.kwh_per_kwp_giorno]
     profili = profili_tipo(a, membri)
     gia = {m["id"] for m in membri}
     for c in candidati_puliti(obs):
@@ -80,7 +81,7 @@ def profili_segmento(a, obs, membri, tipi, cat, nostro_id) -> list[dict]:
         if peso <= 0.5:
             continue
         origine = c["cer_attuale"] if c["cer_attuale"] and c["cer_attuale"] != nostro_id else None
-        out.append({"imm": imm, "pre": pre, "theta": THETA_PRENDERE if origine else 1.0, "peso": peso,
+        out.append({"immissione": imm, "prelievo": pre, "theta": THETA_PRENDERE if origine else 1.0, "peso": peso,
                     "rivali": origine})
     return out
 
@@ -88,9 +89,9 @@ def profili_segmento(a, obs, membri, tipi, cat, nostro_id) -> list[dict]:
 def _quota_ok(lst, cat, prof, conc, perm_noi, mesi) -> float:
     tot = ok = 0.0
     for p in prof:
-        v_noi = valore_listino(lst, cat, p["imm"], p["pre"]) + perm_noi * mesi
+        v_noi = valore_listino(lst, cat, p["immissione"], p["prelievo"]) + perm_noi * mesi
         rivali = [(l, pc) for i, l, pc in conc if p["rivali"] is None or i == p["rivali"]]
-        v_best = max((valore_listino(l, cat, p["imm"], p["pre"]) + pc[cat] * mesi for l, pc in rivali), default=0.0)
+        v_best = max((valore_listino(l, cat, p["immissione"], p["prelievo"]) + pc[cat] * mesi for l, pc in rivali), default=0.0)
         tot += p["peso"]
         if v_noi >= p["theta"] * v_best - 1e-9:
             ok += p["peso"]
@@ -108,7 +109,7 @@ def pareggia(listino: dict, a, obs: dict, membri: list, perm: dict, spesa_max: f
     """Modifica il listino sul posto. spesa_max: costo del listino ammesso per il turno (sui membri attuali)."""
     try:
         hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
-        nostro_id = _d(obs.get("cer")).get("id")
+        nostro_id = come_dict(obs.get("cer")).get("id")
         conc = listini_concorrenti(obs, nostro_id)
         if not conc:
             return
@@ -120,7 +121,7 @@ def pareggia(listino: dict, a, obs: dict, membri: list, perm: dict, spesa_max: f
             prof = profili_segmento(a, obs, membri, tipi, cat, nostro_id)
             if not prof:
                 continue
-            marg = a.m_imm if canale == "immissione" else a.m_pre
+            marg = a.marginale_immissione if canale == "immissione" else a.marginale_prelievo
             tetti = [min(hi, a.tariffa * marg[f]) for f in range(FASCE)]
             prima = _quota_ok(listino, cat, prof, conc, perm.get(cat, 0.0), mesi)
             if prima >= QUOTA_OBIETTIVO:

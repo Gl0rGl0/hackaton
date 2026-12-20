@@ -23,7 +23,7 @@ import math
 from datetime import date
 
 from cer import config, mercato
-from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, data, numero
 from cer.offerte import valore
 from cer.osservazione.analisi import PRODUTTORI
 
@@ -60,9 +60,9 @@ def _gruppo(tipo: str) -> str:
 
 
 def _lim(obs: dict, ctx: dict, chiave: str, default):
-    v = _d(ctx.get("limiti")).get(chiave)
+    v = come_dict(ctx.get("limiti")).get(chiave)
     if v is None:
-        v = _d(obs.get("limits")).get(chiave)
+        v = come_dict(obs.get("limits")).get(chiave)
     return default if v is None else v
 
 
@@ -158,10 +158,10 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     if a is None or not isinstance(listino, dict) or not isinstance(par, dict):
         return [], {"errore": "dati mancanti"}
     cfg = config.da_contesto(ctx)
-    obs = _d(obs)
+    obs = come_dict(obs)
     tick = int(numero(obs.get("tick")))
     inizio = data(obs.get("tick_start")) or date.min
-    nostro_id = _d(obs.get("cer")).get("id")
+    nostro_id = come_dict(obs.get("cer")).get("id")
     vctx = {"match_start": ctx.get("match_start"), "tick_start": str(obs.get("tick_start") or "")[:10],
             "tick": tick, "n_ticks": obs.get("n_ticks"), "tariffa": getattr(a, "tariffa", None)}
     fine = valore.fine_partita(vctx, inizio if inizio != date.min else None) or data(obs.get("tick_end"))
@@ -172,12 +172,12 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
 
     solare = mercato.solare_fasce(obs)
     if sum(solare) <= 0:
-        solare = [x * a.giorni for x in a.kwh_per_kwp_f]
+        solare = [x * a.giorni for x in a.kwh_per_kwp_giorno]
     profili = mercato.profili_tipo(a, membri)
     conc = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, nostro_id)}
     fiducia = {}
-    for x in _l(_d(obs.get("market")).get("cers")):
-        x = _d(x)
+    for x in come_lista(come_dict(obs.get("market")).get("cers")):
+        x = come_dict(x)
         if isinstance(x.get("id"), str) and "fiducia" in x:
             fiducia[x["id"]] = numero(x.get("fiducia"), 0, 1, 0.5)
     stato = _stato(ctx)
@@ -188,16 +188,16 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
     perm = numero(par.get("permanenza_eur_mese"), 0, 50)
     bonus_max = numero(_lim(obs, ctx, "bonus_max_eur", 0.0))
     max_n = int(numero(_lim(obs, ctx, "max_offerte", 0)))
-    piano_b = [x for x in _l(_d(ctx.get("segnali")).get("piano_b")) if isinstance(x, str)]
-    livello = _d(ctx.get("semaforo")).get("livello")
+    piano_b = [x for x in come_lista(come_dict(ctx.get("segnali")).get("piano_b")) if isinstance(x, str)]
+    livello = come_dict(ctx.get("semaforo")).get("livello")
     if "prudenza" in piano_b:
         budget = budget * 0.5
     budget = max(0.0, numero(budget))
-    registro = _d(ctx.get("registro"))
+    registro = come_dict(ctx.get("registro"))
     gia = {m["id"] for m in a.membri}
 
     cand = mercato.candidati_puliti(obs)
-    aperto = bool(_d(ctx.get("apertura")).get("aperto")) or any(c["cer_attuale"] for c in cand)
+    aperto = bool(come_dict(ctx.get("apertura")).get("aperto")) or any(c["cer_attuale"] for c in cand)
     fase = ctx.get("fase") or ("preparazione" if not aperto else None)
 
     voci, esclusi = [], {}
@@ -297,8 +297,8 @@ def _scegli(a, obs, membri, listino, par, budget, ctx) -> tuple[list, dict]:
         peso = 1.0
         crisi = (fid is not None and fid < FIDUCIA_BASSA) or taglio
         if "seconda_finestra" in piano_b:
-            visto = _d(registro.get(cid))
-            if crisi or _l(visto.get("offerte")) or visto.get("cer") == nostro_id:
+            visto = come_dict(registro.get(cid))
+            if crisi or come_lista(visto.get("offerte")) or visto.get("cer") == nostro_id:
                 peso *= SPINTA_PIANO_B
         if "cambio_mix" in piano_b and tipo in ("pmi_consumatrice", "famiglia_consumatrice"):
             peso *= SPINTA_PIANO_B

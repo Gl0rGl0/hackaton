@@ -8,7 +8,7 @@ import math
 
 from cer import config
 from cer.cassa.disponibile import disponibile
-from cer.comuni import CATEGORIE, FASCE, _d, _l, limite, numero
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, limite, numero
 from cer.mercato import ORIZZONTE_MAX, costo_listino, listini_concorrenti, valore_listino
 
 GIORNO = (2, 3)  # fasce 8-12 e 12-16 (usate dai vecchi parametri)
@@ -30,9 +30,8 @@ def _p_resta(v_nostro: float, v_conc: float, bloccato: bool) -> float:
 def _scegli_k(membri, cat, canale, cap, listino, concorrenti, perm, a, k_max, k_min=0.0, peso_inc=0.0):
     """k in [k_min, k_max] che massimizza il margine atteso della categoria su questo canale."""
     altro = "prelievo" if canale == "immissione" else "immissione"
-    chiave = "imm" if canale == "immissione" else "pre"
     mesi = a.giorni / 30.4
-    gruppo = [m for m in membri if m["cat"] == cat and sum(m[chiave]) > 0.5]
+    gruppo = [m for m in membri if m["categoria"] == cat and sum(m[canale]) > 0.5]
     if max(cap) <= 1e-6:
         return k_min, []
     if not gruppo:  # nessun dato (primo turno): via di mezzo
@@ -46,13 +45,13 @@ def _scegli_k(membri, cat, canale, cap, listino, concorrenti, perm, a, k_max, k_
         prezzi = [k * c for c in cap]
         tot, rischio = 0.0, []
         for m in gruppo:
-            kwh = m[chiave]
-            altri = sum(listino[cat][altro][f] * m["imm" if altro == "immissione" else "pre"][f] for f in range(FASCE))
+            kwh = m[canale]
+            altri = sum(listino[cat][altro][f] * m[altro][f] for f in range(FASCE))
             v_nostro = sum(prezzi[f] * kwh[f] for f in range(FASCE)) + altri + perm * mesi
-            v_conc = max((valore_listino(l, cat, m["imm"], m["pre"]) + pc[cat] * mesi for _, l, pc in concorrenti),
+            v_conc = max((valore_listino(l, cat, m["immissione"], m["prelievo"]) + pc[cat] * mesi for _, l, pc in concorrenti),
                          default=0.0)
             # il kWh condiviso vale la tariffa più un peso per il punteggio incentivo (20% del totale)
-            margine = sum((valore_kwh * (a.m_imm if chiave == "imm" else a.m_pre)[f] - prezzi[f]) * kwh[f]
+            margine = sum((valore_kwh * (a.marginale_immissione if canale == "immissione" else a.marginale_prelievo)[f] - prezzi[f]) * kwh[f]
                           for f in range(FASCE))
             p = _p_resta(v_nostro, v_conc, m["bloccato"])
             # questo turno il membro c'è comunque; dal prossimo resta con probabilità p
@@ -72,16 +71,16 @@ def costruisci_listino(a, obs, membri, par, ctx: dict | None = None) -> tuple[di
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     agg = par["aggressivita"]
     k_max = 0.55 + 0.35 * agg  # mai oltre il 90% di quello che il kWh condiviso rende
-    cap_imm = [min(hi, a.tariffa * a.m_imm[f]) for f in range(FASCE)]
-    cap_pre = [min(hi, a.tariffa * a.m_pre[f]) for f in range(FASCE)]
+    cap_imm = [min(hi, a.tariffa * a.marginale_immissione[f]) for f in range(FASCE)]
+    cap_pre = [min(hi, a.tariffa * a.marginale_prelievo[f]) for f in range(FASCE)]
 
     fase2 = par["fase"] == "consumatori" or (
-        par["fase"] == "auto" and sum(a.m_pre[f] for f in GIORNO) / len(GIORNO) > 0.15)
+        par["fase"] == "auto" and sum(a.marginale_prelievo[f] for f in GIORNO) / len(GIORNO) > 0.15)
     if par["fase"] == "produttori":
         cap_pre = [c * 0.3 for c in cap_pre]
 
     listino = {c: {"immissione": [0.0] * FASCE, "prelievo": [0.0] * FASCE} for c in CATEGORIE}
-    concorrenti = listini_concorrenti(obs, _d(obs.get("cer")).get("id"))
+    concorrenti = listini_concorrenti(obs, come_dict(obs.get("cer")).get("id"))
     perm = par["permanenza_eur_mese"]
     info = {"k_imm": {}, "k_pre": {}, "a_rischio": [], "fase2": fase2}
     for cat in CATEGORIE:
@@ -101,11 +100,11 @@ def costruisci_listino(a, obs, membri, par, ctx: dict | None = None) -> tuple[di
 
 def ammorbidisci(listino, obs) -> None:
     """Il listino non scende più del 25% a turno (salvo i tetti dopo): tagli bruschi costano fiducia."""
-    prima = _d(_d(obs.get("cer")).get("listino"))
+    prima = come_dict(come_dict(obs.get("cer")).get("listino"))
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     for cat in CATEGORIE:
         for k in ("immissione", "prelievo"):
-            vecchio = (_l(_d(prima.get(cat)).get(k)) + [0.0] * FASCE)[:FASCE]
+            vecchio = (come_lista(come_dict(prima.get(cat)).get(k)) + [0.0] * FASCE)[:FASCE]
             listino[cat][k] = [round(min(hi, max(v, CALO_MAX_LISTINO * numero(o, 0, hi))), 4)
                                for v, o in zip(listino[cat][k], vecchio)]
 
@@ -120,7 +119,7 @@ def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | No
     """Tetto di spesa per turno e tetto premi imprese (regola del 55%).
     disp: quanto si può spendere oltre l'entrata (default: disponibile della manche 1); quota_max: tetto alla
     quota dell'incentivo atteso girata ai membri (default: nessuno oltre 0,6 + 0,25 × aggressività)."""
-    entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
+    entrata = a.tariffa * sum(a.condivisa_per_fascia) * (a.giorni * 24 / max(a.ore_osservate, 1))
     agg = par["aggressivita"]
     quota = 0.6 + 0.25 * agg                           # parte dell'incentivo atteso che si può girare ai membri
     if quota_max is not None:
@@ -136,10 +135,10 @@ def applica_tetti(listino, a, obs, membri, par, perm_costo, info, ctx: dict | No
         info["tetto_spesa"] = round(f, 3)
 
     # imprese: premi fino a incentivo * min(1, 0,55 * immessa / condivisa), verificato a fine anno
-    ytd = _d(_d(obs.get("cer")).get("year_to_date"))
+    ytd = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
     inc = numero(ytd.get("incentivo_maturato")) + entrata
-    imm = numero(ytd.get("energia_immessa_kwh")) + sum(a.imm_f)
-    cond = numero(ytd.get("energia_condivisa_kwh")) + sum(a.cond_f)
+    imm = numero(ytd.get("energia_immessa_kwh")) + sum(a.immessa_per_fascia)
+    cond = numero(ytd.get("energia_condivisa_kwh")) + sum(a.condivisa_per_fascia)
     tetto_imp = inc * min(1.0, SOGLIA_CONDIVISIONE * imm / cond) if cond > 0 else inc
     spazio = TETTO_IMPRESE_SICUREZZA * tetto_imp - numero(ytd.get("pagato_imprese"))
     if imprese_anno:

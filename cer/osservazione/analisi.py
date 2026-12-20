@@ -9,7 +9,7 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-from cer.comuni import FASCE, _d, _l, numero
+from cer.comuni import FASCE, come_dict, come_lista, numero
 
 ORE_FASCIA = 24 // FASCE
 TARIFFA_DEFAULT = 0.20  # €/kWh condiviso, misurata sulla prova
@@ -55,9 +55,9 @@ def valore(x) -> float | None:
 @dataclass
 class Profilo:
     """kWh medi per ora, per fascia, di un membro nel turno precedente."""
-    imm: list[float]
-    pre: list[float]
-    ore: list[tuple[float, float]] = field(default_factory=list)  # serie oraria ricostruita (imm, pre)
+    immissione: list[float]
+    prelievo: list[float]
+    serie_oraria: list[tuple[float, float]] = field(default_factory=list)  # ricostruita: (immissione, prelievo)
     affidabile: bool = True
 
 
@@ -82,7 +82,7 @@ def _pulisci_canale(righe: list[tuple[int, float]], tetto: float) -> dict[int, f
 
 
 def profilo_membro(m: dict) -> Profilo | None:
-    s = _d(m.get("last_tick_kwh"))
+    s = come_dict(m.get("last_tick_kwh"))
     ore = int(numero(s.get("ore"), 0, 24 * 400))
     if ore <= 0:
         return None
@@ -90,7 +90,7 @@ def profilo_membro(m: dict) -> Profilo | None:
     ora0 = int(inizio[11:13]) if len(inizio) >= 13 and inizio[11:13].isdigit() else 0
     kwp = numero(m.get("kwp"), 0, 5000)
     imm_r, pre_r, viste = [], [], set()
-    for r in _l(s.get("serie")):
+    for r in come_lista(s.get("serie")):
         if not isinstance(r, list) or len(r) < 3 or isinstance(r[0], bool) or not isinstance(r[0], int):
             continue
         h = r[0]
@@ -139,25 +139,25 @@ class Analisi:
     membri: list[dict]
     profili: dict[str, Profilo]
     # aggregati per fascia nel turno precedente, kWh totali
-    imm_f: list[float]
-    pre_f: list[float]
-    cond_f: list[float]
-    # valore marginale: frazione condivisa di un kWh in più immesso / prelevato
-    m_imm: list[float]
-    m_pre: list[float]
+    immessa_per_fascia: list[float]
+    prelevata_per_fascia: list[float]
+    condivisa_per_fascia: list[float]
+    # valore marginale: frazione condivisa di un kWh in più immesso / prelevato, per fascia
+    marginale_immissione: list[float]
+    marginale_prelievo: list[float]
     rapporto_solare: float
     ore_osservate: int
-    kwh_per_kwp_f: list[float]  # immissione per kWp per giorno, per fascia, dei nostri produttori
-    spazio_imm_f: list[float]   # kWh che un nuovo produttore potrebbe ancora condividere (prelievo scoperto)
-    spazio_pre_f: list[float]   # kWh che un nuovo consumatore potrebbe ancora condividere (immissione in eccesso)
+    kwh_per_kwp_giorno: list[float]  # immissione per kWp per giorno, per fascia, dei nostri produttori
+    spazio_immissione: list[float]   # kWh per fascia che un nuovo produttore potrebbe ancora condividere (prelievo scoperto)
+    spazio_prelievo: list[float]     # kWh per fascia che un nuovo consumatore potrebbe ancora condividere (immissione in eccesso)
 
 
 def tariffa_stimata(obs: dict) -> float:
-    ytd = _d(_d(obs.get("cer")).get("year_to_date"))
+    ytd = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
     inc, cond = numero(ytd.get("incentivo_maturato")), numero(ytd.get("energia_condivisa_kwh"))
-    estratti = [e for e in _l(_d(obs.get("cer")).get("estratti_mensili")) if isinstance(e, dict)]
+    estratti = [e for e in come_lista(come_dict(obs.get("cer")).get("estratti_mensili")) if isinstance(e, dict)]
     if estratti:  # il mese più recente pesa di più: la tariffa segue il prezzo
-        tot = _d(estratti[-1].get("cer_totali"))
+        tot = come_dict(estratti[-1].get("cer_totali"))
         i2, c2 = numero(tot.get("incentivo_maturato_eur")), numero(tot.get("condivisa_kwh"))
         if c2 > 200:
             return numero(i2 / c2, TARIFFA_MIN, TARIFFA_MAX)
@@ -168,8 +168,8 @@ def tariffa_stimata(obs: dict) -> float:
 
 def somma_solare(obs: dict) -> float:
     tot = 0.0
-    for giorno in _l(_d(obs.get("forecast")).get("indice_solare")):
-        for v in _l(giorno):
+    for giorno in come_lista(come_dict(obs.get("forecast")).get("indice_solare")):
+        for v in come_lista(giorno):
             x = valore(v)
             if x is not None and x <= 2:
                 tot += x
@@ -177,18 +177,18 @@ def somma_solare(obs: dict) -> float:
 
 
 def analizza(obs: dict, solare_precedente: float | None = None, ctx: dict | None = None) -> Analisi:
-    cer = _d(obs.get("cer"))
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict) and isinstance(m.get("id"), str)]
+    cer = come_dict(obs.get("cer"))
+    membri = [m for m in come_lista(cer.get("members")) if isinstance(m, dict) and isinstance(m.get("id"), str)]
     profili = {}
     for m in membri:
         p = profilo_membro(m)
         if p is not None:
             profili[m["id"]] = p
 
-    n_ore = max((len(p.ore) for p in profili.values()), default=0)
+    n_ore = max((len(p.serie_oraria) for p in profili.values()), default=0)
     imm_h, pre_h = [0.0] * n_ore, [0.0] * n_ore
     for p in profili.values():
-        for h, (i, q) in enumerate(p.ore[:n_ore]):
+        for h, (i, q) in enumerate(p.serie_oraria[:n_ore]):
             imm_h[h] += i
             pre_h[h] += q
 
@@ -219,7 +219,7 @@ def analizza(obs: dict, solare_precedente: float | None = None, ctx: dict | None
                   for m in membri if m["id"] in profili)
     giorni = max(n_ore / 24, 1.0)
     if kwp_tot > 5:
-        per_kwp = [sum(p.imm[f] for mid, p in profili.items()) * ORE_FASCIA / kwp_tot for f in range(FASCE)]
+        per_kwp = [sum(p.immissione[f] for mid, p in profili.items()) * ORE_FASCIA / kwp_tot for f in range(FASCE)]
     else:
         per_kwp = [0.0, 0.0, 1.2, 1.4, 0.4, 0.0]  # kWh/kWp/giorno, valori prudenti di riserva
 
@@ -230,19 +230,19 @@ def analizza(obs: dict, solare_precedente: float | None = None, ctx: dict | None
 
     tick = int(numero(obs.get("tick")))
     n_ticks = int(numero(obs.get("n_ticks"), 1, 1000, 15))
-    giorni_turno = numero(_d(obs.get("forecast")).get("giorni"), 1, 60, 25)
+    giorni_turno = numero(come_dict(obs.get("forecast")).get("giorni"), 1, 60, 25)
     return Analisi(
         tick=tick, turni_rimasti=max(n_ticks - tick, 1), giorni=giorni_turno,
         tariffa=tariffa_stimata(obs), membri=membri, profili=profili,
-        imm_f=imm_f, pre_f=pre_f, cond_f=cond_f, m_imm=m_imm, m_pre=m_pre,
-        rapporto_solare=rapporto, ore_osservate=n_ore, kwh_per_kwp_f=per_kwp,
+        immessa_per_fascia=imm_f, prelevata_per_fascia=pre_f, condivisa_per_fascia=cond_f, marginale_immissione=m_imm, marginale_prelievo=m_pre,
+        rapporto_solare=rapporto, ore_osservate=n_ore, kwh_per_kwp_giorno=per_kwp,
         # senza serie (primo turno) lo spazio è ignoto: nessun limite
-        spazio_imm_f=[x * giorni_turno * 24 / n_ore for x in spazio_imm] if n_ore else [1e6] * FASCE,
-        spazio_pre_f=[x * giorni_turno * 24 / n_ore * rapporto for x in spazio_pre] if n_ore else [0.0] * FASCE,
+        spazio_immissione=[x * giorni_turno * 24 / n_ore for x in spazio_imm] if n_ore else [1e6] * FASCE,
+        spazio_prelievo=[x * giorni_turno * 24 / n_ore * rapporto for x in spazio_pre] if n_ore else [0.0] * FASCE,
     )
 
 
 def kwh_turno(p: Profilo, giorni: float, solare: float = 1.0) -> tuple[list[float], list[float]]:
     """kWh attesi nel prossimo turno per fascia (immissione scalata col sole previsto)."""
     k = ORE_FASCIA * giorni
-    return [x * k * solare for x in p.imm], [x * k for x in p.pre]
+    return [x * k * solare for x in p.immissione], [x * k for x in p.prelievo]

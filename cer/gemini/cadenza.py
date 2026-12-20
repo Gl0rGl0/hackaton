@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 
-from cer.comuni import _d, _l, numero
+from cer.comuni import come_dict, come_lista, numero
 
 from cer.cassa.disponibile import disponibile
 
@@ -31,15 +31,15 @@ def _env(nome: str, default: float) -> float:
 
 
 def _premi_concorrenti(obs: dict) -> dict:
-    cer_id = _d(obs.get("cer")).get("id")
+    cer_id = come_dict(obs.get("cer")).get("id")
     out = {}
-    for x in _l(_d(obs.get("market")).get("cers")):
-        x = _d(x)
+    for x in come_lista(come_dict(obs.get("market")).get("cers")):
+        x = come_dict(x)
         if x.get("id") is None or x.get("id") == cer_id:
             continue
-        lst = _d(x.get("listino"))
+        lst = come_dict(x.get("listino"))
         valori = [numero(v) for c in ("non_impresa", "impresa") for k in ("immissione", "prelievo")
-                  for v in _l(_d(lst.get(c)).get(k))]
+                  for v in come_lista(come_dict(lst.get(c)).get(k))]
         out[str(x.get("id"))] = max(valori or [0.0])
     return out
 
@@ -47,7 +47,7 @@ def _premi_concorrenti(obs: dict) -> dict:
 def _eventi(obs: dict) -> str:
     """Firma degli eventi previsti: tipo e date, niente testo."""
     firme = []
-    for e in _l(_d(obs.get("forecast")).get("eventi")):
+    for e in come_lista(come_dict(obs.get("forecast")).get("eventi")):
         if isinstance(e, dict):
             firme.append({k: v for k, v in e.items() if isinstance(v, (int, float)) or k in ("tipo", "type", "giorno", "inizio", "fine", "da", "a")})
         else:
@@ -64,7 +64,7 @@ def motivo_chiamata(obs: dict) -> str | None:
     st = _stato.setdefault(mid, {})
     tick = int(numero(obs.get("tick")))
     n = int(numero(obs.get("n_ticks")))
-    cer = _d(obs.get("cer"))
+    cer = come_dict(obs.get("cer"))
     premi, eventi = _premi_concorrenti(obs), _eventi(obs)
     premi_prima, eventi_prima = st.get("premi"), st.get("eventi")
     st["premi"], st["eventi"] = premi, eventi
@@ -76,8 +76,8 @@ def motivo_chiamata(obs: dict) -> str | None:
         return "ultimi turni"
     if tick - ultimo >= int(_env("LLM_OGNI", 3)):
         return "cadenza"
-    usciti = len(_l(_d(cer.get("last_tick")).get("usciti")))
-    membri = len(_l(cer.get("members")))
+    usciti = len(come_lista(come_dict(cer.get("last_tick")).get("usciti")))
+    membri = len(come_lista(cer.get("members")))
     if usciti >= _env("LLM_USCITI", 4) or (membri and usciti / (membri + usciti) >= _env("LLM_USCITI_QUOTA", 0.08)):
         return f"usciti {usciti}"
     if disponibile(obs) < _env("LLM_CASSA_EUR", 1500):

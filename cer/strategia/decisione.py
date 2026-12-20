@@ -62,8 +62,8 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     offerte, info_off = pol.offerte(a, obs, membri, listino, par, budget, info, ctx)
     campagne = pol.campagne(obs, ctx, budget, offerte)
 
-    info.update({"giorni": round(a.giorni, 2), "tariffa": round(a.tariffa, 3), "m_imm": [round(x, 2) for x in a.m_imm],
-                 "m_pre": [round(x, 2) for x in a.m_pre], "offerte": info_off,
+    info.update({"giorni": round(a.giorni, 2), "tariffa": round(a.tariffa, 3), "m_imm": [round(x, 2) for x in a.marginale_immissione],
+                 "m_pre": [round(x, 2) for x in a.marginale_prelievo], "offerte": info_off,
                  "costo_listino": round(costo_listino(listino, membri), 2), "budget_offerte": round(budget, 2),
                  "parametri": par})
     if not cfg.tutto_spento:

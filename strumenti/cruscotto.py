@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # per importare cer dalla cartella strumenti
-from cer.comuni import _d, _l, numero  # noqa: E402
+from cer.comuni import come_dict, come_lista, numero  # noqa: E402
 from cer.percorsi import REGISTRAZIONI as _REGISTRAZIONI  # noqa: E402
 from cer.sociale.minimo import sociale_minimo  # noqa: E402
 
@@ -66,9 +66,9 @@ def energia(membri: list[dict]) -> dict:
     ore_giorno: dict = {}
     righe_scartate = 0
     for m in membri:
-        s = _d(m.get("last_tick_kwh"))
+        s = come_dict(m.get("last_tick_kwh"))
         viste = set()
-        for r in _l(s.get("serie")):
+        for r in come_lista(s.get("serie")):
             if not isinstance(r, list) or len(r) < 3 or isinstance(r[0], (list, dict)) or r[0] in viste:
                 righe_scartate += 1
                 continue
@@ -98,14 +98,14 @@ def energia(membri: list[dict]) -> dict:
 
 
 def listino_di(x) -> dict:
-    nonimp = _d(_d(x).get("non_impresa"))
-    return {k: [numero(v) for v in _l(nonimp.get(k))[:6]] for k in ("immissione", "prelievo")}
+    nonimp = come_dict(come_dict(x).get("non_impresa"))
+    return {k: [numero(v) for v in come_lista(nonimp.get(k))[:6]] for k in ("immissione", "prelievo")}
 
 
 def media_altri(cers: list) -> dict:
     out = {}
     for k in ("immissione", "prelievo"):
-        serie = [listino_di(_d(c).get("listino"))[k] for c in cers]
+        serie = [listino_di(come_dict(c).get("listino"))[k] for c in cers]
         serie = [s for s in serie if len(s) == 6]
         out[k] = [round(sum(s[f] for s in serie) / len(serie), 4) for f in range(6)] if serie else None
     return out
@@ -120,21 +120,21 @@ def turno(cartella: Path, f: Path) -> dict | None:
     if not isinstance(obs, dict):
         return None
     t = f.stem.split("_")[1]
-    dec = _d(leggi(cartella / f"decisione_{t}.json"))
-    diario = _d(leggi(cartella / f"diario_{t}.json"))
-    cer, lt = _d(obs.get("cer")), _d(_d(obs.get("cer")).get("last_tick"))
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
-    ytd = {k: v for k, v in _d(cer.get("year_to_date")).items()
+    dec = come_dict(leggi(cartella / f"decisione_{t}.json"))
+    diario = come_dict(leggi(cartella / f"diario_{t}.json"))
+    cer, lt = come_dict(obs.get("cer")), come_dict(come_dict(obs.get("cer")).get("last_tick"))
+    membri = [m for m in come_lista(cer.get("members")) if isinstance(m, dict)]
+    ytd = {k: v for k, v in come_dict(cer.get("year_to_date")).items()
            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
-    entrati, usciti = lt.get("entrati"), _l(lt.get("usciti"))
-    offerte = _l(dec.get("offerte"))
-    campagne = _l(dec.get("campagne"))
+    entrati, usciti = lt.get("entrati"), come_lista(lt.get("usciti"))
+    offerte = come_lista(dec.get("offerte"))
+    campagne = come_lista(dec.get("campagne"))
     return {
         "tick": int(numero(obs.get("tick"))),
         "inizio": testo(obs.get("tick_start"), 30),
         "cassa": numero(cer.get("cash_cents"), -math.inf) / 100,
         "debito": numero(cer.get("debt_cents")) / 100,
-        "fido": numero(_d(obs.get("limits")).get("fido_eur"), default=7500),
+        "fido": numero(come_dict(obs.get("limits")).get("fido_eur"), default=7500),
         "membri": len(membri),
         "membri_per_tipo": dict(Counter(testo(m.get("type"), 40) for m in membri)),
         "kwp": round(sum(numero(m.get("kwp"), 0, 1000) for m in membri), 1),
@@ -142,21 +142,21 @@ def turno(cartella: Path, f: Path) -> dict | None:
         "sociale_minimo_mancante": round(max(0.0, sociale_minimo(obs) - numero(dec.get("sociale_eur"))), 2),
         "entrati": len(entrati) if isinstance(entrati, list) else int(numero(entrati)),
         "usciti": len(usciti),
-        "motivi_uscita": [testo(_d(u).get("motivo")) for u in usciti][:10],
+        "motivi_uscita": [testo(come_dict(u).get("motivo")) for u in usciti][:10],
         "esito_offerte": testo(lt.get("offerte"), 300),
         "esito_campagne": testo(lt.get("campagne"), 300),
-        "candidati": len(_l(_d(obs.get("market")).get("candidates"))),
+        "candidati": len(come_lista(come_dict(obs.get("market")).get("candidates"))),
         "listino_nostro": listino_di(dec.get("listino") or cer.get("listino")),
-        "listino_altri": media_altri(_l(_d(obs.get("market")).get("cers"))),
+        "listino_altri": media_altri(come_lista(come_dict(obs.get("market")).get("cers"))),
         "dec_sociale": numero(dec.get("sociale_eur")),
         "dec_offerte": len(offerte),
-        "dec_offerte_eur": round(sum(numero(_d(o).get("bonus_eur")) for o in offerte), 2),
+        "dec_offerte_eur": round(sum(numero(come_dict(o).get("bonus_eur")) for o in offerte), 2),
         "dec_campagne": len(campagne),
-        "dec_campagne_eur": round(sum(numero(_d(c).get("contatti")) * numero(_d(c).get("puntata_eur"))
+        "dec_campagne_eur": round(sum(numero(come_dict(c).get("contatti")) * numero(come_dict(c).get("puntata_eur"))
                                       for c in campagne), 2),
         "fonte": testo(diario.get("fonte") or ("?" if not dec else "codice"), 20),
-        "note": [testo(n) for n in _l(diario.get("note"))],
-        "gemini": testo(_d(diario.get("gemini")).get("motivazione"), 300) if diario.get("gemini") else "",
+        "note": [testo(n) for n in come_lista(diario.get("note"))],
+        "gemini": testo(come_dict(diario.get("gemini")).get("motivazione"), 300) if diario.get("gemini") else "",
         "errore": testo(diario.get("gemini_errore") or diario.get("errore") or "", 200),
         **energia(membri),
     }
@@ -174,7 +174,7 @@ def dati_manche(mid: str) -> dict | None:
     cartella = REGISTRAZIONI / mid
     if not NOME_OK.fullmatch(mid) or not cartella.is_dir():
         return None
-    ms = _d(leggi(cartella / "match_start.json"))
+    ms = come_dict(leggi(cartella / "match_start.json"))
     turni = [t for t in (turno(cartella, f) for f in sorted(cartella.glob("tick_*.json"))) if t]
     return {"id": mid, "n_ticks": ms.get("n_ticks"), "kind": testo(ms.get("kind", ""), 30),
             "timeout_s": ms.get("timeout_s"), "turni": turni}

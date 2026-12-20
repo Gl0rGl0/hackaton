@@ -9,12 +9,12 @@ CATEGORIE = ("non_impresa", "impresa")
 FASCE = 6
 
 
-def _d(x) -> dict:
+def come_dict(x) -> dict:
     """x se è un dict, altrimenti un dict vuoto."""
     return x if isinstance(x, dict) else {}
 
 
-def _l(x) -> list:
+def come_lista(x) -> list:
     """x se è una lista, altrimenti una lista vuota."""
     return x if isinstance(x, list) else []
 
@@ -42,10 +42,10 @@ def data(x) -> date | None:
 
 def limite(obs: dict, chiave: str, default):
     """Valore di obs["limits"][chiave], default se manca."""
-    v = _d(obs.get("limits")).get(chiave)
+    v = come_dict(obs.get("limits")).get(chiave)
     return default if v is None else v
 
 
 def candidati(obs: dict) -> list[dict]:
     """Candidati del mercato (solo i dict)."""
-    return [c for c in _l(_d(obs.get("market")).get("candidates")) if isinstance(c, dict)]
+    return [c for c in come_lista(come_dict(obs.get("market")).get("candidates")) if isinstance(c, dict)]

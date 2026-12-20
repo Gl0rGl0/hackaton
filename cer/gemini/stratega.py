@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from cer import strategia
 from cer.cassa.comune import cassa_eur
 from cer.cassa.previsione import previsione
-from cer.comuni import _d, _l, numero
+from cer.comuni import come_dict, come_lista, numero
 from cer.strategia import finale
 from cer.strategia.parametri import PIANI
 
@@ -71,10 +71,10 @@ def _saldi_piano(obs: dict, ctx: dict, d: dict, info: dict) -> list[float]:
     try:
         premi_giorno = numero(info.get("costo_listino")) / max(numero(info.get("giorni"), 1.0, 400.0, 4.0), 1.0)
         prev = previsione(obs, ctx, premi_giorno, numero(d.get("sociale_eur")), 0.0)
-        bonus_attesi = sum(numero(x.get("bonus")) * numero(x.get("p")) for x in _l(_d(info.get("offerte")).get("scelti")))
+        bonus_attesi = sum(numero(x.get("bonus")) * numero(x.get("p")) for x in come_lista(come_dict(info.get("offerte")).get("scelti")))
         out = []
-        for i, s in enumerate(_l(_d(prev).get("saldi"))[:2]):
-            out.append(round(numero(_d(s).get("base"), -1e9, 1e9) - bonus_attesi * (i + 1) / 3))
+        for i, s in enumerate(come_lista(come_dict(prev).get("saldi"))[:2]):
+            out.append(round(numero(come_dict(s).get("base"), -1e9, 1e9) - bonus_attesi * (i + 1) / 3))
         return out
     except Exception:  # noqa: BLE001
         return []
@@ -87,12 +87,12 @@ def piani(obs: dict, par: dict | None, ctx: dict | None) -> dict:
     for nome in finale.piani_ammessi(obs, ctx):
         try:
             d = strategia.decide(obs, {**base_par, "piano": nome}, ctx)
-            info = _d(strategia.memoria.get("info"))
-            off = _d(info.get("offerte"))
-            par_ = _d(info.get("pareggio"))
-            quote = [numero(_d(v).get("dopo")) for v in par_.values()]
+            info = come_dict(strategia.memoria.get("info"))
+            off = come_dict(info.get("offerte"))
+            par_ = come_dict(info.get("pareggio"))
+            quote = [numero(come_dict(v).get("dopo")) for v in par_.values()]
             out[nome] = {
-                "offerte": len(_l(d.get("offerte"))),
+                "offerte": len(come_lista(d.get("offerte"))),
                 "bonus_nominali_eur": off.get("bonus_nominali"),
                 "offerte_accettate_attese": off.get("attese"),
                 "kwh_condivisi_in_avanti_attesi": off.get("kwh_avanti_attesi"),
@@ -108,26 +108,26 @@ def piani(obs: dict, par: dict | None, ctx: dict | None) -> dict:
 
 def atteso_reale(obs: dict, ctx: dict | None) -> dict:
     """Offerte attese contro accettate nel turno prima, ingressi e uscite per motivo."""
-    lt = _d(_d(obs.get("cer")).get("last_tick"))
-    esiti = Counter(str(_d(o).get("esito")) for o in _l(lt.get("offerte")))
-    mem = _d(_d(_d(ctx).get("stato")).get("finale")).get("offerte_attese") or {}
-    prima = _d(mem.get(int(numero(obs.get("tick"))) - 1))
+    lt = come_dict(come_dict(obs.get("cer")).get("last_tick"))
+    esiti = Counter(str(come_dict(o).get("esito")) for o in come_lista(lt.get("offerte")))
+    mem = come_dict(come_dict(come_dict(ctx).get("stato")).get("finale")).get("offerte_attese") or {}
+    prima = come_dict(mem.get(int(numero(obs.get("tick"))) - 1))
     return {
         "offerte_fatte": prima.get("n"), "accettate_attese": prima.get("attese"),
         "accettate": esiti.get("accettata", 0), "rifiutate": esiti.get("rifiutata", 0),
-        "entrati": len(_l(lt.get("entrati"))),
-        "usciti_per_motivo": dict(Counter(str(_d(u).get("motivo")) for u in _l(lt.get("usciti")))),
+        "entrati": len(come_lista(lt.get("entrati"))),
+        "usciti_per_motivo": dict(Counter(str(come_dict(u).get("motivo")) for u in come_lista(lt.get("usciti")))),
     }
 
 
 def riassunto(obs: dict, ctx: dict | None, calcolati: dict) -> dict:
-    info = _d(strategia.memoria.get("info"))
-    fin = _d(info.get("finale"))
-    cer = _d(obs.get("cer"))
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
+    info = come_dict(strategia.memoria.get("info"))
+    fin = come_dict(info.get("finale"))
+    cer = come_dict(obs.get("cer"))
+    membri = [m for m in come_lista(cer.get("members")) if isinstance(m, dict)]
     altre = []
-    for x in _l(_d(obs.get("market")).get("cers"))[:10]:
-        x = _d(x)
+    for x in come_lista(come_dict(obs.get("market")).get("cers"))[:10]:
+        x = come_dict(x)
         if x.get("id") != cer.get("id"):
             altre.append({"id": x.get("id"), "membri": x.get("members"), "fiducia": x.get("fiducia")})
     ar = atteso_reale(obs, ctx)
@@ -137,12 +137,12 @@ def riassunto(obs: dict, ctx: dict | None, calcolati: dict) -> dict:
         "cassa_eur": round(cassa_eur(obs), 2),
         "freno_di_cassa": fin.get("freno"),
         "membri_per_tipo": dict(Counter(str(m.get("type")) for m in membri)),
-        "deficit_campana_kwh_fino_a_fine_anno": _d(info.get("offerte")).get("deficit_campana_kwh"),
-        "quote_pari_al_rivale_per_segmento": {k: _d(v).get("dopo") for k, v in _d(info.get("pareggio")).items()},
+        "deficit_campana_kwh_fino_a_fine_anno": come_dict(info.get("offerte")).get("deficit_campana_kwh"),
+        "quote_pari_al_rivale_per_segmento": {k: come_dict(v).get("dopo") for k, v in come_dict(info.get("pareggio")).items()},
         "atteso_contro_reale": ar,
         "altre_cer": altre,
         "piani": calcolati,
-        "parametri_attuali": {k: v for k, v in _d(info.get("parametri")).items()
+        "parametri_attuali": {k: v for k, v in come_dict(info.get("parametri")).items()
                               if k in ("piano", "permanenza_eur_mese", "permanenza_imprese_eur_mese")},
     })
 

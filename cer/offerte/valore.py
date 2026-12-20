@@ -17,7 +17,7 @@ import json
 import math
 from datetime import date, timedelta
 
-from cer.comuni import _d, data
+from cer.comuni import come_dict, data
 from cer.percorsi import RADICE
 
 # Incentivo lordo per mese (€, gennaio..dicembre) portato da un membro TIPICO di ogni tipo.
@@ -107,11 +107,11 @@ def _num(x, default: float = 0.0) -> float:
 def periodi(ctx: dict | None, dal: date | None = None) -> list[tuple[date, date]]:
     """Periodi (inizio, fine inclusa) della partita che finiscono da `dal` in poi; il primo è tagliato a `dal`.
     Fonte: calendario di match_start; poi n_ticks × tick_days da tick_start; poi passi da 15 giorni fino al 31/12."""
-    ctx = _d(ctx)
-    ms = _d(ctx.get("match_start"))
+    ctx = come_dict(ctx)
+    ms = come_dict(ctx.get("match_start"))
     out: list[tuple[date, date]] = []
     for p in ms.get("calendar") or []:
-        p = _d(p)
+        p = come_dict(p)
         a, b = data(p.get("from")), data(p.get("to"))
         if a and b and b >= a:
             out.append((a, b))
@@ -155,7 +155,7 @@ def _eur_tra(mensile: list[float], a: date, b: date) -> float:
 
 def rapporto_taglia(profilo: dict) -> float:
     """Taglia del profilo rispetto al tipico del suo tipo, fra RAPPORTO_MIN e RAPPORTO_MAX."""
-    p = _d(profilo)
+    p = come_dict(profilo)
     tipo = str(p.get("tipo"))
     kwp_t, cons_t = TAGLIA_TIPICA.get(tipo, (0.0, 0.0))
     sconto = _SCONTO_APPRESO.get(tipo, SCONTO_DICHIARAZIONI.get(tipo, 0.8))
@@ -187,7 +187,7 @@ def sole_resto(dal, fine, giorni_turno: float) -> float:
 
 
 def _correzione_tariffa(profilo: dict, ctx: dict) -> float:
-    t = _num(_d(profilo).get("tariffa"), 0.0) or _num(_d(ctx).get("tariffa"), 0.0)
+    t = _num(come_dict(profilo).get("tariffa"), 0.0) or _num(come_dict(ctx).get("tariffa"), 0.0)
     if t <= 0:
         return 1.0
     lo, hi = CORREZIONE_TARIFFA
@@ -204,7 +204,7 @@ def in_avanti(profilo: dict, ctx: dict) -> dict:
              "kwh_condivisi": kwh nel resto dell'anno}."""
     vuoto = {"incentivo_eur": 0.0, "per_periodo": [], "kwh_condivisi": 0.0}
     try:
-        p, ctx = _d(profilo), _d(ctx)
+        p, ctx = come_dict(profilo), come_dict(ctx)
         tipo = str(p.get("tipo"))
         mensile = TABELLA_MESE.get(tipo, _RISERVA_TIPO)
         dal = data(p.get("dal")) or data(ctx.get("tick_start"))

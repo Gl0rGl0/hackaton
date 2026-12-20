@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from cer import config, mercato
 from cer.cassa.comune import (calendario, cassa_eur, entrata_turno, fine_mesi, giorni_mese, listino_obs, n_ticks,
                               pavimento, stato)
-from cer.comuni import FASCE, _d, _l, data, numero
+from cer.comuni import FASCE, come_dict, come_lista, data, numero
 from cer.osservazione import analisi
 from cer.sociale.minimo import sociale_minimo
 
@@ -34,9 +34,9 @@ def _membri_attesi(obs, ctx):
 def _tassi(obs, ctx) -> dict:
     """Incentivo e premi al giorno (listino attuale sui kWh dell'ultimo turno). In cache per turno."""
     st = stato(ctx)
-    cer = _d(obs.get("cer"))
-    ytd = _d(cer.get("year_to_date"))
-    chiave = (obs.get("tick"), len(_l(cer.get("members"))), numero(ytd.get("incentivo_maturato")))
+    cer = come_dict(obs.get("cer"))
+    ytd = come_dict(cer.get("year_to_date"))
+    chiave = (obs.get("tick"), len(come_lista(cer.get("members"))), numero(ytd.get("incentivo_maturato")))
     c = st.get("tassi_cache")
     if isinstance(c, dict) and c.get("chiave") == chiave:
         return c["v"]
@@ -50,7 +50,7 @@ def _tassi(obs, ctx) -> dict:
         lst = listino_obs(obs)
         tot = mercato.costo_listino(lst, membri)
         pre_g = tot / giorni
-        imm = sum(lst[m["cat"]]["immissione"][f] * m["imm"][f] for m in membri for f in range(FASCE))
+        imm = sum(lst[m["categoria"]]["immissione"][f] * m["immissione"][f] for m in membri for f in range(FASCE))
         if tot > 0:
             quota_imm = numero(imm / tot, 0.0, 1.0, 0.5)
     except Exception:  # noqa: BLE001
@@ -75,8 +75,8 @@ def _aggiorna_storia(obs, ctx) -> None:
     st["ultimo_tick"] = tick
     st.setdefault("visto_dal", tick)
     bonus = st.setdefault("bonus", {})
-    for e in _l(_d(_d(_d(obs.get("cer")).get("last_tick"))).get("entrati")):
-        e = _d(e)
+    for e in come_lista(come_dict(come_dict(come_dict(obs.get("cer")).get("last_tick"))).get("entrati")):
+        e = come_dict(e)
         if not isinstance(e.get("id"), str):
             continue
         b = numero(e.get("bonus_eur"), 0, 1e5)
@@ -96,8 +96,8 @@ def _tasso_giorno(ctx, giorno: date, tick_start: date, attuale: dict, chiave: st
     if giorno >= tick_start:
         return attuale[chiave]
     migliore = None
-    for v in _d(stato(ctx).get("giorni")).values():
-        f = data(_d(v).get("fino"))
+    for v in come_dict(stato(ctx).get("giorni")).values():
+        f = data(come_dict(v).get("fino"))
         if f and f > giorno and (migliore is None or f < migliore[0]):
             migliore = (f, numero(v.get(chiave)))
     return migliore[1] if migliore else attuale[chiave]
@@ -129,7 +129,7 @@ def _stagione(g: date, ampiezza: float) -> float:
 def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     cfg = config.da_contesto(ctx)
     _aggiorna_storia(obs, ctx)
-    cer = _d(obs.get("cer"))
+    cer = come_dict(obs.get("cer"))
     ts = data(obs.get("tick_start"))
     cal = calendario(obs, ctx)
     if ts is None or not cal:
@@ -137,7 +137,7 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     t = _tassi(obs, ctx)
     att = dict(t)
     quota_acc = cfg.QUOTA_ACCONTO
-    inverno = ts.month < 3 or _d(ctx).get("fase") == "presa"
+    inverno = ts.month < 3 or come_dict(ctx).get("fase") == "presa"
     tetto_q = cfg.PREMI_SU_ACCONTO_INVERNO if inverno else cfg.PREMI_SU_ACCONTO
     if premi_giorno is None:
         # si suppone che il tetto verde dei premi venga applicato da questo turno
@@ -145,17 +145,17 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     else:
         att["premi_giorno"] = max(0.0, numero(premi_giorno))
 
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
+    membri = [m for m in come_lista(cer.get("members")) if isinstance(m, dict)]
     n_imp = sum(1 for m in membri if m.get("category") == "impresa")
     n_tot = len(membri)
-    perm = _d(cer.get("permanenza"))
+    perm = come_dict(cer.get("permanenza"))
     perm_mese = (numero(perm.get("non_impresa_eur_mese"), 0, 1000) * (n_tot - n_imp)
                  + numero(perm.get("impresa_eur_mese"), 0, 1000) * n_imp)
     gestione = cfg.GESTIONE_FISSA_MESE + cfg.GESTIONE_MEMBRO_MESE * n_tot
 
     # rate dei bonus già accettati, per mese (chi è ancora membro)
     st = stato(ctx)
-    bonus = _d(st.get("bonus"))
+    bonus = come_dict(st.get("bonus"))
     rate_mese: dict[tuple[int, int], float] = {}
     for m in membri:
         b = bonus.get(m.get("id"))
@@ -165,8 +165,8 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
                 y, mm = divmod(dal.month - 1 + k, 12)
                 chiave = (dal.year + y, mm + 1)
                 rate_mese[chiave] = rate_mese.get(chiave, 0.0) + b / 3
-    lt = _d(cer.get("last_tick"))
-    mov = _d(lt.get("movimenti_cents"))
+    lt = come_dict(cer.get("last_tick"))
+    mov = come_dict(lt.get("movimenti_cents"))
     tick = int(numero(obs.get("tick"), 0, 10000))
     if tick - int(numero(st.get("visto_dal"), 0, 10000, tick)) < 6 and tick > 1 and mov.get("rata_bonus") is not None:
         # storia incompleta (riavvio): le rate dell'ultimo saldo calano di un terzo al mese
@@ -175,9 +175,9 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
             for k, f in enumerate((2 / 3, 1 / 3)):
                 y, mm = divmod(ts.month - 1 + k, 12)
                 rate_mese[(ts.year + y, mm + 1)] = rate_mese.get((ts.year + y, mm + 1), 0.0) + r * f
-    spontanei = sum(1 for e in _l(lt.get("entrati")) if numero(_d(e).get("bonus_eur")) <= 0)
+    spontanei = sum(1 for e in come_lista(lt.get("entrati")) if numero(come_dict(e).get("bonus_eur")) <= 0)
 
-    ytd = _d(cer.get("year_to_date"))
+    ytd = come_dict(cer.get("year_to_date"))
     if sociale_turno is None:
         sociale_turno = max(sociale_minimo(obs),
                             cfg.QUOTA_SOCIALE_BASE * numero(ytd.get("incentivo_maturato")) - numero(ytd.get("sociale")))
@@ -192,7 +192,7 @@ def _previsione(obs, ctx, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
     # sull'immissione seguono il sole stagionale (la prova di cer_05 è finita insolvente perché la previsione
     # non vedeva il crollo dell'acconto di novembre e dicembre)
     q_imm = numero(t.get("quota_imm"), 0.0, 1.0, 0.5)
-    durata = numero(_d(_d(ctx).get("match_start")).get("tick_days"), 1, 60, 15)
+    durata = numero(come_dict(come_dict(ctx).get("match_start")).get("tick_days"), 1, 60, 15)
     s_rif = _stagione(ts - timedelta(days=int(durata / 2)), cfg.STAGIONE_AMPIEZZA)
     for (k, s, e) in cal:
         giorni = (e - s).days + 1

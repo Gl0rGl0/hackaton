@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from cer import config
-from cer.comuni import CATEGORIE, FASCE, _d, _l, candidati, data, limite, numero
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, candidati, data, limite, numero
 from cer.osservazione import analisi
 from cer.osservazione.analisi import CONSUMO_MAX_TIPO, KWP_MAX_TIPO
 
@@ -22,7 +22,7 @@ PROFILO_CONSUMO = [0.12, 0.13, 0.19, 0.19, 0.18, 0.19]  # di riserva, se non abb
 
 def candidati_puliti(obs: dict) -> list[dict]:
     """Candidati con valori resi plausibili (usato anche dal riassunto per Gemini). Nessun testo libero."""
-    tipi = {t for t in _l(limite(obs, "tipi_candidato", [])) if isinstance(t, str)}
+    tipi = {t for t in come_lista(limite(obs, "tipi_candidato", [])) if isinstance(t, str)}
     out = []
     for c in candidati(obs):
         cid, tipo = c.get("id"), c.get("type")
@@ -48,16 +48,16 @@ def candidati_puliti(obs: dict) -> list[dict]:
 def listini_concorrenti(obs: dict, nostro_id) -> list[tuple[str, dict, dict]]:
     hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
     out = []
-    for x in _l(_d(obs.get("market")).get("cers")):
-        x = _d(x)
+    for x in come_lista(come_dict(obs.get("market")).get("cers")):
+        x = come_dict(x)
         if not isinstance(x.get("id"), str) or x.get("id") == nostro_id:
             continue
         lst = {}
         for c in CATEGORIE:
-            cat = _d(_d(x.get("listino")).get(c))
-            lst[c] = {k: [numero(v, 0, hi) for v in (_l(cat.get(k)) + [0] * FASCE)[:FASCE]]
+            cat = come_dict(come_dict(x.get("listino")).get(c))
+            lst[c] = {k: [numero(v, 0, hi) for v in (come_lista(cat.get(k)) + [0] * FASCE)[:FASCE]]
                       for k in ("immissione", "prelievo")}
-        perm = _d(x.get("permanenza"))
+        perm = come_dict(x.get("permanenza"))
         out.append((x["id"], lst, {c: numero(perm.get(f"{c}_eur_mese"), 0, 50) for c in CATEGORIE}))
     return out
 
@@ -79,34 +79,34 @@ def membri_attesi(a: analisi.Analisi, obs: dict, ctx: dict | None = None) -> lis
         dal = data(m.get("since"))
         out.append({
             "id": m["id"], "tipo": str(m.get("type")),
-            "cat": "impresa" if m.get("category") == "impresa" else "non_impresa",
-            "imm": imm, "pre": pre,
+            "categoria": "impresa" if m.get("category") == "impresa" else "non_impresa",
+            "immissione": imm, "prelievo": pre,
             "bloccato": bool(dal and dal + timedelta(days=vincolo) > fine),
         })
     return out
 
 
 def costo_listino(listino, membri, cat=None) -> float:
-    return sum(listino[m["cat"]]["immissione"][f] * m["imm"][f] + listino[m["cat"]]["prelievo"][f] * m["pre"][f]
-               for m in membri if cat is None or m["cat"] == cat for f in range(FASCE))
+    return sum(listino[m["categoria"]]["immissione"][f] * m["immissione"][f] + listino[m["categoria"]]["prelievo"][f] * m["prelievo"][f]
+               for m in membri if cat is None or m["categoria"] == cat for f in range(FASCE))
 
 
 def profili_tipo(a: analisi.Analisi, membri) -> dict[str, list[float]]:
     acc: dict[str, list[float]] = {}
     for m in membri:
-        tot = sum(m["pre"])
+        tot = sum(m["prelievo"])
         if tot > 1:
             v = acc.setdefault(m["tipo"], [0.0] * FASCE)
             for f in range(FASCE):
-                v[f] += m["pre"][f] / tot
+                v[f] += m["prelievo"][f] / tot
     return {t: [x / sum(v) for x in v] for t, v in acc.items() if sum(v) > 0}
 
 
 def solare_fasce(obs: dict) -> list[float]:
     """Somma dell'indice solare previsto nel turno, per fascia."""
     out = [0.0] * FASCE
-    for giorno in _l(_d(obs.get("forecast")).get("indice_solare")):
-        for h, v in enumerate(_l(giorno)[:24]):
+    for giorno in come_lista(come_dict(obs.get("forecast")).get("indice_solare")):
+        for h, v in enumerate(come_lista(giorno)[:24]):
             x = analisi.valore(v)
             if x is not None and x <= 2:
                 out[h // analisi.ORE_FASCIA] += x

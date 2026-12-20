@@ -29,7 +29,7 @@ import math
 import statistics
 from datetime import timedelta
 
-from cer.comuni import FASCE, _d, _l, data, numero
+from cer.comuni import FASCE, come_dict, come_lista, data, numero
 
 FORMA_ESPONENTE = 1.3          # forma stagionale = radiazione extra-atmosferica ** esponente
 LATITUDINE = 42.0              # gradi: solo la forma della curva, il livello si misura in partita
@@ -92,11 +92,11 @@ def _valore_ora(v) -> float | None:
 def sole_del_turno(obs: dict) -> tuple[float, float, int]:
     """(somma dell'indice sui giorni validi, somma della forma stagionale sugli stessi giorni, giorni validi).
     Un giorno con ore mancanti vale la media delle ore valide per 24."""
-    fc = _d(obs.get("forecast"))
+    fc = come_dict(obs.get("forecast"))
     primo = data(fc.get("primo_giorno")) or data(obs.get("tick_start"))
     tot, norma, n = 0.0, 0.0, 0
-    for i, giorno in enumerate(_l(fc.get("indice_solare"))):
-        ore = [x for x in (_valore_ora(v) for v in _l(giorno)[:24]) if x is not None]
+    for i, giorno in enumerate(come_lista(fc.get("indice_solare"))):
+        ore = [x for x in (_valore_ora(v) for v in come_lista(giorno)[:24]) if x is not None]
         if len(ore) < ORE_MIN_GIORNO:
             continue
         tot += sum(ore) * 24 / len(ore)
@@ -111,7 +111,7 @@ def _eventi(obs: dict) -> tuple[bool, bool, int]:
     inizio = data(obs.get("tick_start"))
     fine = data(obs.get("tick_end")) or inizio
     maltempo, ignoto, n = False, False, 0
-    for e in _l(_d(obs.get("forecast")).get("eventi")):
+    for e in come_lista(come_dict(obs.get("forecast")).get("eventi")):
         n += 1
         if not isinstance(e, dict):
             ignoto = True          # testo libero: conta solo la presenza
@@ -133,7 +133,7 @@ def _resa_a_posteriori(obs: dict, sole_prima: float | None) -> float | None:
         return None
     from cer.osservazione import analisi
     kwp_tot, imm_tot = 0.0, 0.0
-    for m in _l(_d(obs.get("cer")).get("members")):
+    for m in come_lista(come_dict(obs.get("cer")).get("members")):
         if not isinstance(m, dict):
             continue
         kwp = numero(m.get("kwp"), 0, analisi.KWP_MAX_TIPO.get(str(m.get("type")), 1000.0))
@@ -143,7 +143,7 @@ def _resa_a_posteriori(obs: dict, sole_prima: float | None) -> float | None:
         if p is None or not p.affidabile:
             continue
         kwp_tot += kwp
-        imm_tot += sum(i for i, _ in p.ore)
+        imm_tot += sum(i for i, _ in p.serie_oraria)
     if kwp_tot < 5:
         return None
     return imm_tot / (kwp_tot * sole_prima)
@@ -224,14 +224,14 @@ def _marginali_serie(imm_h: list[float], pre_h: list[float]) -> tuple[list[float
 def marginali(a, membri: list[dict], p_maltempo: float) -> tuple[list[float], list[float]]:
     """m_imm, m_pre pesati sugli scenari. Senza serie (primo turno) restano quelli dell'analisi."""
     try:
-        cat = {m["id"]: m.get("cat") for m in membri if isinstance(m, dict)}
-        n = max((len(p.ore) for p in a.profili.values()), default=0)
+        cat = {m["id"]: m.get("categoria") for m in membri if isinstance(m, dict)}
+        n = max((len(p.serie_oraria) for p in a.profili.values()), default=0)
         if n == 0:
-            return list(a.m_imm), list(a.m_pre)
+            return list(a.marginale_immissione), list(a.marginale_prelievo)
         imm_h, pre_imp, pre_alt = [0.0] * n, [0.0] * n, [0.0] * n
         for mid, p in a.profili.items():
             imp = cat.get(mid) == "impresa"
-            for h, (i, q) in enumerate(p.ore[:n]):
+            for h, (i, q) in enumerate(p.serie_oraria[:n]):
                 imm_h[h] += i
                 if imp:
                     pre_imp[h] += q
@@ -254,4 +254,4 @@ def marginali(a, membri: list[dict], p_maltempo: float) -> tuple[list[float], li
                 m_pre[f] += w / tot * mp[f]
         return m_imm, m_pre
     except Exception:  # noqa: BLE001
-        return list(a.m_imm), list(a.m_pre)
+        return list(a.marginale_immissione), list(a.marginale_prelievo)

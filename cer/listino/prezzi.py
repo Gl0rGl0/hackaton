@@ -21,7 +21,7 @@ import math
 import statistics
 
 from cer import config, mercato
-from cer.comuni import CATEGORIE, FASCE, _d, _l, limite, numero
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, limite, numero
 
 EPS = 1e-4
 QUOTA_PARTENZA = 0.50          # premi attesi su acconto atteso fino all'apertura (C5)
@@ -31,17 +31,17 @@ _stato_locale: dict = {}
 
 
 def _stato(ctx) -> dict:
-    s = _d(ctx).get("stato")
+    s = come_dict(ctx).get("stato")
     return s if isinstance(s, dict) else _stato_locale
 
 
 def _tick(obs) -> int:
-    return int(numero(_d(obs).get("tick"), 0, 100_000))
+    return int(numero(come_dict(obs).get("tick"), 0, 100_000))
 
 
 def _listino_attuale(obs: dict, hi: float) -> dict:
-    prima = _d(_d(obs.get("cer")).get("listino"))
-    return {c: {k: [numero(v, 0, hi) for v in (_l(_d(prima.get(c)).get(k)) + [0.0] * FASCE)[:FASCE]]
+    prima = come_dict(come_dict(obs.get("cer")).get("listino"))
+    return {c: {k: [numero(v, 0, hi) for v in (come_lista(come_dict(prima.get(c)).get(k)) + [0.0] * FASCE)[:FASCE]]
                 for k in ("immissione", "prelievo")} for c in CATEGORIE}
 
 
@@ -49,10 +49,10 @@ def aperto(obs: dict, ctx: dict) -> bool:
     """Mercato aperto: dal contesto (E) o, se manca, da un candidato con cer_attuale. Una volta aperto resta aperto."""
     st = _stato(ctx)
     tick = _tick(obs)
-    flag = _d(_d(ctx).get("apertura")).get("aperto") is True
+    flag = come_dict(come_dict(ctx).get("apertura")).get("aperto") is True
     if not flag:
-        flag = any(isinstance(_d(c).get("cer_attuale"), str) and _d(c).get("cer_attuale")
-                   for c in _l(_d(obs.get("market")).get("candidates")))
+        flag = any(isinstance(come_dict(c).get("cer_attuale"), str) and come_dict(c).get("cer_attuale")
+                   for c in come_lista(come_dict(obs.get("market")).get("candidates")))
     dal = st.get("C_aperto_dal")
     if flag and (dal is None or tick < dal):
         st["C_aperto_dal"] = dal = tick
@@ -60,17 +60,17 @@ def aperto(obs: dict, ctx: dict) -> bool:
 
 
 def _semaforo(ctx) -> str:
-    liv = _d(_d(ctx).get("semaforo")).get("livello")
+    liv = come_dict(come_dict(ctx).get("semaforo")).get("livello")
     return liv if liv in ("verde", "giallo", "arancione", "rosso") else "verde"
 
 
 def _margine(ctx, cfg) -> float:
-    piano_b = _l(_d(_d(ctx).get("segnali")).get("piano_b"))
+    piano_b = come_lista(come_dict(come_dict(ctx).get("segnali")).get("piano_b"))
     return cfg.MARGINE_RETENTION_ALLARME if "difesa_rafforzata" in piano_b else cfg.MARGINE_RETENTION
 
 
 def _fasce_diurne(a) -> tuple[int, ...]:
-    per_kwp = list(getattr(a, "kwh_per_kwp_f", []) or [])
+    per_kwp = list(getattr(a, "kwh_per_kwp_giorno", []) or [])
     if len(per_kwp) == FASCE and max(per_kwp) > 0:
         d = tuple(f for f in range(FASCE) if per_kwp[f] >= 0.25 * max(per_kwp))
         if d:
@@ -88,7 +88,7 @@ def _concorrenti(obs: dict, ctx: dict) -> list[tuple[list[dict], list[dict]]]:
     st = _stato(ctx)
     tick = _tick(obs)
     storia = st.setdefault("C_conc", {})
-    oggi = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, _d(obs.get("cer")).get("id"))}
+    oggi = {i: (l, p) for i, l, p in mercato.listini_concorrenti(obs, come_dict(obs.get("cer")).get("id"))}
     storia[tick] = oggi
     for t in [t for t in storia if t < tick - 3]:
         del storia[t]
@@ -121,12 +121,12 @@ _MESI = [1, 3, 5, 7, 12, 13, 13, 13, 11, 10, 7, 5]
 
 
 def _avanti(m: dict, a, obs: dict, ctx: dict) -> float:
-    consumo = sum(m.get("pre") or []) * 365 / max(a.giorni, 1.0)
+    consumo = sum(m.get("prelievo") or []) * 365 / max(a.giorni, 1.0)
     prof = {"tipo": m.get("tipo"), "kwp": numero(m.get("kwp")), "consumo_kwh": consumo, "misurato": True,
             "dal": str(obs.get("tick_start") or "")[:10] or None, "tariffa": a.tariffa}
     try:
         from cer.offerte import valore
-        v = numero(_d(valore.in_avanti(prof, ctx)).get("incentivo_eur"))
+        v = numero(come_dict(valore.in_avanti(prof, ctx)).get("incentivo_eur"))
         if v > 0:
             return v
     except Exception:  # noqa: BLE001
@@ -163,13 +163,13 @@ def _con_livello(lst: dict, cat: str, fasce, livello: float, canale: str = "prel
 def _partenza(listino, a, obs, membri, ic, cfg) -> None:
     """C5: fino all'apertura premi attesi del turno entro QUOTA_PARTENZA dell'acconto atteso."""
     if membri:
-        premi = sum(_valore(listino, m["cat"], m["imm"], m["pre"]) for m in membri)
-        entrata = a.tariffa * sum(a.cond_f) * (a.giorni * 24 / max(a.ore_osservate, 1))
+        premi = sum(_valore(listino, m["categoria"], m["immissione"], m["prelievo"]) for m in membri)
+        entrata = a.tariffa * sum(a.condivisa_per_fascia) * (a.giorni * 24 / max(a.ore_osservate, 1))
     else:  # primo turno, nessuna serie: immissione stimata dagli impianti e dal sole previsto, tutta condivisa
         sole = mercato.solare_fasce(obs)
         premi, imm_tot = 0.0, 0.0
-        for m in _l(_d(obs.get("cer")).get("members")):
-            m = _d(m)
+        for m in come_lista(come_dict(obs.get("cer")).get("members")):
+            m = come_dict(m)
             kwp = numero(m.get("kwp"), 0, 5000)
             if kwp <= 0:
                 continue
@@ -177,7 +177,7 @@ def _partenza(listino, a, obs, membri, ic, cfg) -> None:
             fr = mercato.FRAZIONE_IMMESSA.get(str(m.get("type")), 0.6)
             imm = [kwp * fr * mercato.PR_FOTOVOLTAICO * sole[f] for f in range(FASCE)]
             premi += sum(listino[cat]["immissione"][f] * imm[f] for f in range(FASCE))
-            imm_tot += sum(imm[f] * min(1.0, a.m_imm[f]) for f in range(FASCE))
+            imm_tot += sum(imm[f] * min(1.0, a.marginale_immissione[f]) for f in range(FASCE))
         entrata = a.tariffa * imm_tot
     tetto = QUOTA_PARTENZA * cfg.QUOTA_ACCONTO * entrata
     ic["partenza"] = {"premi": round(premi, 2), "tetto": round(tetto, 2)}
@@ -201,18 +201,18 @@ def _tenuta(listino, a, obs, membri, ctx, cfg, conc, M, perm, info, ic) -> None:
     Q = cfg.QUOTA_MAX_AL_MEMBRO
     imprese = []
     for m in membri:
-        if m["cat"] != "impresa":
+        if m["categoria"] != "impresa":
             continue
         inc = _avanti(m, a, obs, ctx)
         if inc > 0:
-            imprese.append((m, inc, M * _valore_conc(conc, "impresa", m["imm"], m["pre"], mesi)))
+            imprese.append((m, inc, M * _valore_conc(conc, "impresa", m["immissione"], m["prelievo"], mesi)))
     voci = info.setdefault("C_tenuta_voci", {})
     esito = {"fasce": list(D), "margine": M}
     for canale, fasce in (("prelievo", D), ("immissione", tuple(range(FASCE)))):
         livello, tenute, lasciate, gia_ok = 0.0, 0, 0, 0
         for m, inc, target in imprese:
-            v = lambda L: (_valore(_con_livello(listino, "impresa", fasce, L, canale), "impresa", m["imm"],  # noqa: E731
-                                   m["pre"]) + perm * mesi)
+            v = lambda L: (_valore(_con_livello(listino, "impresa", fasce, L, canale), "impresa", m["immissione"],  # noqa: E731
+                                   m["prelievo"]) + perm * mesi)
             if v(0.0) >= target:
                 gia_ok += 1
                 continue
@@ -239,16 +239,16 @@ def _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic) -> None:
     Q = cfg.QUOTA_MAX_AL_MEMBRO
     cand = []
     for m in membri:
-        if m["cat"] != "non_impresa" or m["bloccato"]:
+        if m["categoria"] != "non_impresa" or m["bloccato"]:
             continue
-        v_l = _valore(listino, "non_impresa", m["imm"], m["pre"])
+        v_l = _valore(listino, "non_impresa", m["immissione"], m["prelievo"])
         if v_l < 1e-6:
             continue
         inc = _avanti(m, a, obs, ctx)
         margine = inc - (v_l + perm * mesi + mercato.GESTIONE_PER_MEMBRO) * R
         if margine <= 0:
             continue
-        target = M * _valore_conc(conc, "non_impresa", m["imm"], m["pre"], mesi)
+        target = M * _valore_conc(conc, "non_impresa", m["immissione"], m["prelievo"], mesi)
         if v_l + perm * mesi >= target:
             continue
         s = (target - perm * mesi) / v_l
@@ -257,7 +257,7 @@ def _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic) -> None:
         cand.append((s, margine))
     if not cand:
         return
-    costo = sum(_valore(listino, "non_impresa", m["imm"], m["pre"]) for m in membri if m["cat"] == "non_impresa")
+    costo = sum(_valore(listino, "non_impresa", m["immissione"], m["prelievo"]) for m in membri if m["categoria"] == "non_impresa")
     best_s, best_g = 1.0, 0.0
     for s, _ in sorted(cand):
         g = sum(P_USCITA * mg for s2, mg in cand if s2 <= s) - (s - 1) * costo * R
@@ -283,7 +283,7 @@ def obiettivo(listino: dict, a, obs: dict, membri: list, par: dict, ctx: dict, i
             return
         conc = _concorrenti(obs, ctx)
         M = _margine(ctx, cfg)
-        perm = numero(_d(par).get("permanenza_eur_mese"), 0, 50)
+        perm = numero(come_dict(par).get("permanenza_eur_mese"), 0, 50)
         _tenuta(listino, a, obs, membri, ctx, cfg, conc, M, perm, info, ic)
         if liv == "verde" and ap:
             _retention(listino, a, obs, membri, ctx, cfg, conc, M, perm, ic)
@@ -305,7 +305,7 @@ def limita_variazione(listino: dict, obs: dict, ctx: dict, info: dict) -> None:
         livelli = st.setdefault("C_livelli", {})
         livelli[tick] = liv
         rosso_libero = liv == "rosso" and livelli.get(tick - 1) != "rosso"
-        tenuta = _d(info.get("C_tenuta_voci"))
+        tenuta = come_dict(info.get("C_tenuta_voci"))
         corrette = 0
         for c in CATEGORIE:
             for k in ("immissione", "prelievo"):
@@ -340,10 +340,10 @@ def marginali_listino(a, membri: list, ctx: dict):
     Ritorna una copia di `a` con m_imm/m_pre cambiati (l'originale resta intatto per offerte e tetti)."""
     try:
         cfg = config.da_contesto(ctx)
-        m_imm, m_pre = list(a.m_imm), list(a.m_pre)
+        m_imm, m_pre = list(a.marginale_immissione), list(a.marginale_prelievo)
         if cfg.USA_METEO:
             from cer.osservazione import meteo
-            p = numero(_d(_d(ctx).get("meteo")).get("p_maltempo"), 0, 0.6, cfg.P_MALTEMPO)
+            p = numero(come_dict(come_dict(ctx).get("meteo")).get("p_maltempo"), 0, 0.6, cfg.P_MALTEMPO)
             m_imm, m_pre = meteo.marginali(a, membri, p)
         if cfg.USA_APERTURA:
             st = _stato(ctx).setdefault("C_marg", {})
@@ -352,6 +352,6 @@ def marginali_listino(a, membri: list, ctx: dict):
             if prima and a.ore_osservate > 0:
                 m_imm = [(x + y) / 2 for x, y in zip(m_imm, prima[0])]
                 m_pre = [(x + y) / 2 for x, y in zip(m_pre, prima[1])]
-        return dataclasses.replace(a, m_imm=m_imm, m_pre=m_pre)
+        return dataclasses.replace(a, marginale_immissione=m_imm, marginale_prelievo=m_pre)
     except Exception:  # noqa: BLE001
         return a

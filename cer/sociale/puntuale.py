@@ -7,7 +7,7 @@ import logging
 from cer import config
 from cer.cassa.comune import cassa_eur, ultimo_turno
 from cer.cassa.semaforo import semaforo, spendibile
-from cer.comuni import _d, numero
+from cer.comuni import come_dict, numero
 from cer.sociale.minimo import sociale_minimo
 
 log = logging.getLogger("cassa")
@@ -22,7 +22,7 @@ def sociale(obs: dict, a, par: dict, ctx: dict) -> float:
         ctx = ctx if isinstance(ctx, dict) else {}
         cfg = config.da_contesto(ctx)
         minimo = sociale_minimo(obs)
-        ytd = _d(_d(obs.get("cer")).get("year_to_date"))
+        ytd = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
         puntuale = max(0.0, cfg.QUOTA_SOCIALE_BASE * numero(ytd.get("incentivo_maturato")) - numero(ytd.get("sociale")))
         sem = ctx.get("semaforo") if isinstance(ctx.get("semaforo"), dict) and ctx.get("semaforo") else semaforo(obs, ctx)
         cassa0 = cassa_eur(obs)

@@ -7,7 +7,7 @@ import logging
 from cer import config, mercato
 from cer.cassa.comune import entrata_turno, giorni_mese, listino_obs, stato
 from cer.cassa.semaforo import semaforo
-from cer.comuni import CATEGORIE, _l, data, numero
+from cer.comuni import CATEGORIE, come_lista, data, numero
 
 log = logging.getLogger("cassa")
 
@@ -100,7 +100,7 @@ def _tetto_premi(listino, a, obs, membri, par, ctx, info) -> None:
             out["azione"] = "rosso, tagli a passi"
     elif livello == "arancione":
         passo = lambda c, k, f, v: min(v, (1 - cfg.CALO_MAX_ARANCIONE) * prima[c][k][f])  # noqa: E731
-        deficit = [max(0.0, -m) / (i + 1) for i, m in enumerate(_l(sem.get("margini")))]
+        deficit = [max(0.0, -m) / (i + 1) for i, m in enumerate(come_lista(sem.get("margini")))]
         if deficit:
             tetto = min(tetto, max(0.0, costo_mese - max(deficit)))
         out["azione"] = "tetto arancione"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from cer.comuni import _d, numero
+from cer.comuni import come_dict, numero
 
 # ---- parametri che Gemini può spostare (entro questi intervalli) ----
 PARAMETRI_DEFAULT = {
@@ -37,7 +37,7 @@ PARAMETRI_FINALE["piano"] = "equilibrio"
 def parametri(p: dict | None = None, finale: bool = False) -> dict:
     """Parametri validati: qualunque valore strano torna al default."""
     out = dict(PARAMETRI_FINALE if finale else PARAMETRI_DEFAULT)
-    p = _d(p)
+    p = come_dict(p)
     for k, (lo, hi) in (INTERVALLI_FINALE if finale else INTERVALLI).items():
         if k in p and not isinstance(p[k], bool) and isinstance(p[k], (int, float)) and math.isfinite(p[k]):
             out[k] = numero(p[k], lo, hi)

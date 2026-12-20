@@ -23,7 +23,7 @@ from cer import config
 from cer.cassa import fido
 from cer.cassa.comune import cassa_eur, ultimo_turno
 from cer.cassa.previsione import previsione
-from cer.comuni import FASCE, _d, _l, data, limite, numero
+from cer.comuni import FASCE, come_dict, come_lista, data, limite, numero
 from cer.listino import base as listino_base
 from cer.mercato import (FRAZIONE_IMMESSA, GESTIONE_PER_MEMBRO, PR_FOTOVOLTAICO, PROFILO_CONSUMO, candidati_puliti,
                          costo_listino, listini_concorrenti, profili_tipo, solare_fasce, valore_listino)
@@ -67,11 +67,11 @@ def rischio_cassa(obs, ctx) -> bool:
     try:
         if fido.freno(obs, ctx):
             return True
-        oggi = data(_d(obs).get("tick_start"))
+        oggi = data(come_dict(obs).get("tick_start"))
         if cassa_eur(obs) - fido.pavimento(ctx, oggi) < RISCHIO_MARGINE_EUR:
             return True
         m = _memoria(ctx).get("margine_saldi") or {}
-        tick = int(numero(_d(obs).get("tick")))
+        tick = int(numero(come_dict(obs).get("tick")))
         ultimi = [m[t] for t in sorted(m) if t <= tick][-1:]
         return bool(ultimi and ultimi[0] < RISCHIO_MARGINE_EUR)
     except Exception:  # noqa: BLE001
@@ -80,7 +80,7 @@ def rischio_cassa(obs, ctx) -> bool:
 
 
 def piani_ammessi(obs, ctx) -> tuple[str, ...]:
-    oggi = data(_d(obs).get("tick_start"))
+    oggi = data(come_dict(obs).get("tick_start"))
     if not fido.dopo_freno(ctx, oggi):
         return PIANI_APERTURA
     return PIANI_DOPO + (("prudente",) if rischio_cassa(obs, ctx) else ())
@@ -92,12 +92,12 @@ def vincola_piano(par: dict, obs, ctx) -> dict:
     if nome in piani_ammessi(obs, ctx):
         return par
     if nome not in (None, PIANO_BASE):
-        log.info("finale: piano %s non ammesso al turno %s, gioco %s", nome, _d(obs).get("tick"), PIANO_BASE)
+        log.info("finale: piano %s non ammesso al turno %s, gioco %s", nome, come_dict(obs).get("tick"), PIANO_BASE)
     return {**par, "piano": PIANO_BASE}
 
 
 def piano(par) -> dict:
-    nome = _d(par).get("piano")
+    nome = come_dict(par).get("piano")
     return PIANI.get(nome if isinstance(nome, str) else "", PIANI[PIANO_BASE])
 
 
@@ -112,7 +112,7 @@ def stato(ctx) -> dict:
 
 
 def _memoria(ctx) -> dict:
-    st = _d(ctx).get("stato")
+    st = come_dict(ctx).get("stato")
     if not isinstance(st, dict):
         return {}
     m = st.get("finale")
@@ -122,7 +122,7 @@ def _memoria(ctx) -> dict:
 
 
 def aperto(ctx) -> bool:
-    return bool(_d(_d(ctx).get("apertura")).get("aperto"))
+    return bool(come_dict(come_dict(ctx).get("apertura")).get("aperto"))
 
 
 # ------------------------------------------------------------------ marginali del listino
@@ -135,17 +135,17 @@ def marginali(a, obs: dict, ctx: dict | None):
         mem = _memoria(ctx).setdefault("marginali", {}) if isinstance(ctx, dict) else {}
         tick = int(numero(obs.get("tick")))
         if a.ore_osservate > 0:
-            mem[tick] = (list(a.m_imm), list(a.m_pre))
+            mem[tick] = (list(a.marginale_immissione), list(a.marginale_prelievo))
         storico = [mem[t] for t in sorted(mem) if t <= tick][-TURNI_MEDIA:]
         if storico:
             m_imm = [sum(s[0][f] for s in storico) / len(storico) for f in range(FASCE)]
             m_pre = [sum(s[1][f] for s in storico) / len(storico) for f in range(FASCE)]
         else:
-            m_imm, m_pre = list(a.m_imm), list(a.m_pre)
+            m_imm, m_pre = list(a.marginale_immissione), list(a.marginale_prelievo)
         if aperto(ctx):
             for f in GIORNO:
                 m_pre[f] = max(m_pre[f], cfg.MPRE_MIN_GIORNO)
-        return dataclasses.replace(a, m_imm=m_imm, m_pre=m_pre)
+        return dataclasses.replace(a, marginale_immissione=m_imm, marginale_prelievo=m_pre)
     except Exception:  # noqa: BLE001
         log.exception("finale: marginali falliti")
         return a
@@ -187,7 +187,7 @@ def tetti_finale(listino, a, obs, membri, par, perm_costo, info, ctx) -> None:
 def _leve_rientro(a) -> list[tuple[str, str, tuple[int, ...], float]]:
     """Ordine dei tagli (piano, sezione 6): immissione nelle ore sature, poi il resto dell'immissione fino a metà,
     poi il prelievo dei privati, poi il prelievo delle imprese fino a metà, infine tutto."""
-    sature = tuple(f for f in range(FASCE) if a.m_imm[f] < 0.5)
+    sature = tuple(f for f in range(FASCE) if a.marginale_immissione[f] < 0.5)
     altre = tuple(f for f in range(FASCE) if f not in sature)
     tutte = tuple(range(FASCE))
     return [("*", "immissione", sature, 1.0), ("*", "immissione", altre, 0.5),
@@ -196,9 +196,8 @@ def _leve_rientro(a) -> list[tuple[str, str, tuple[int, ...], float]]:
 
 
 def _costo_leva(listino, membri, cat, canale, fasce) -> float:
-    chiave = "imm" if canale == "immissione" else "pre"
-    return sum(listino[m["cat"]][canale][f] * m[chiave][f] for m in membri
-               if cat == "*" or m["cat"] == cat for f in fasce)
+    return sum(listino[m["categoria"]][canale][f] * m[canale][f] for m in membri
+               if cat == "*" or m["categoria"] == cat for f in fasce)
 
 
 def _taglia(listino, membri, leve, togli: float, tagli: list) -> float:
@@ -224,7 +223,7 @@ def _scarto(listino, a, obs, membri, ctx, riserva_su: bool) -> tuple[float, floa
     if costo <= 1e-6:
         return 0.0, costo
     prev = previsione(obs, ctx, costo / max(a.giorni, 1.0), None, 0.0)
-    saldi = [x for x in (_d(prev).get("saldi") or []) if isinstance(x, dict)]
+    saldi = [x for x in (come_dict(prev).get("saldi") or []) if isinstance(x, dict)]
     peggio, idx = 0.0, -1
     for i, x in enumerate(saldi):
         if riserva_su:  # margine per l'errore della previsione (misurato fino a 1.500 € a saldo sulla manche 1)
@@ -279,7 +278,7 @@ def sociale_finale(obs, a, par, ctx) -> float:
     minimo = sociale_minimo(obs)
     try:
         cfg = config.da_contesto(ctx)
-        ytd = _d(_d(obs.get("cer")).get("year_to_date"))
+        ytd = come_dict(come_dict(obs.get("cer")).get("year_to_date"))
         c0 = cassa_eur(obs)
         if c0 < 0 or fido.freno(obs, ctx):
             return round(minimo, 2)
@@ -288,7 +287,7 @@ def sociale_finale(obs, a, par, ctx) -> float:
         if ultimo_turno(obs, ctx):
             soc = max(soc, minimo + max(0.0, c0 - cfg.SOCIALE_ULTIMO_MARGINE_EUR))
             prev = previsione(obs, ctx, stato(ctx).get("premi_giorno"), soc, 0.0)
-            dopo = _d(prev).get("dopo_ultimo_saldo_base")
+            dopo = come_dict(prev).get("dopo_ultimo_saldo_base")
             if isinstance(dopo, (int, float)) and dopo < 0:
                 soc = max(minimo, soc + dopo)
         return round(max(minimo, soc), 2)
@@ -307,9 +306,9 @@ def budget_finale(obs, a, par, membri, listino, soc, perm_costo, ctx) -> float:
     m = fido.margini(obs, ctx, premi_giorno, soc)
     f = piano(par)["budget"]   # un piano può solo spendere meno di quanto regge la cassa
     try:   # margine della cassa base prevista sul pavimento, per rischio_cassa del turno dopo
-        marg = [numero(_d(x).get("base"), -1e9, 1e9) - fido.pavimento(ctx, data(_d(x).get("data")))
-                for x in _l(m.get("saldi"))]
-        if marg and isinstance(_d(ctx).get("stato"), dict):
+        marg = [numero(come_dict(x).get("base"), -1e9, 1e9) - fido.pavimento(ctx, data(come_dict(x).get("data")))
+                for x in come_lista(m.get("saldi"))]
+        if marg and isinstance(come_dict(ctx).get("stato"), dict):
             _memoria(ctx).setdefault("margine_saldi", {})[int(numero(obs.get("tick")))] = round(min(marg), 2)
     except Exception:  # noqa: BLE001
         log.exception("finale: margine dei saldi non salvato")
@@ -337,12 +336,12 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
     inizio = data(obs.get("tick_start")) or date.min
     solare = solare_fasce(obs)
     if sum(solare) <= 0:
-        solare = [x * a.giorni for x in a.kwh_per_kwp_f]
+        solare = [x * a.giorni for x in a.kwh_per_kwp_giorno]
     profili = profili_tipo(a, membri)
-    nostro_id = _d(obs.get("cer")).get("id")
+    nostro_id = come_dict(obs.get("cer")).get("id")
     conc = {i: (l, pc) for i, l, pc in listini_concorrenti(obs, nostro_id)}
-    fiducie = {_d(x).get("id"): numero(_d(x).get("fiducia"), 0, 1, 0.5)
-               for x in (_d(obs.get("market")).get("cers") or []) if isinstance(x, dict)}
+    fiducie = {come_dict(x).get("id"): numero(come_dict(x).get("fiducia"), 0, 1, 0.5)
+               for x in (come_dict(obs.get("market")).get("cers") or []) if isinstance(x, dict)}
     orizzonte = max(min(a.turni_rimasti - 1, ORIZZONTE_FINALE), 0)
     bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
     max_n = int(numero(limite(obs, "max_offerte", 0)))
@@ -365,7 +364,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
 
     # primi turni (mercato non ancora aperto, fido in uso): i consumatori di giorno si prendono adesso che costano
     # poco anche se a gennaio il loro prelievo non è ancora condiviso; valgono da aprile (campana, sezione 2)
-    m_pre_off, spazio_pre = list(a.m_pre), list(a.spazio_pre_f)
+    m_pre_off, spazio_pre = list(a.marginale_prelievo), list(a.spazio_prelievo)
     in_apertura = not fido.dopo_freno(ctx, inizio if inizio != date.min else None)
     if not aperto(ctx) and in_apertura:
         for f in GIORNO:
@@ -391,7 +390,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
         consumo = c["consumo_kwh"] * offerte_base.SCONTO_DICHIARAZIONI * a.giorni / 365
         forma = profili.get(tipo, PROFILO_CONSUMO)
         pre = [consumo * forma[f] * (0.6 if produttore else 1.0) for f in range(FASCE)]
-        sh_imm = [min(imm[f] * a.m_imm[f], a.spazio_imm_f[f]) for f in range(FASCE)]
+        sh_imm = [min(imm[f] * a.marginale_immissione[f], a.spazio_immissione[f]) for f in range(FASCE)]
         sh_pre = [min(pre[f] * m_pre_off[f], spazio_pre[f]) for f in range(FASCE)]
         condivisa = sum(sh_imm) + sum(sh_pre)
         premio = valore_listino(listino, cat, imm, pre)
@@ -455,7 +454,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             log.exception("finale: greedy sulla campana fallito, zaino della manche 1")
             scelti = None
     if scelti is None:
-        scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_imm_f + spazio_pre)
+        scelti, metodo = ottimizza.zaino(voci, cap_budget, max_n, uso, a.spazio_immissione + spazio_pre)
     # scenario peggiore: se accettano tutti, i bonus nominali (non gratis) restano entro il margine peggiore
     scelti.sort(key=lambda cid: -dettagli[cid]["valore"])
     tenuti, nominale = [], 0.0

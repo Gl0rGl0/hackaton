@@ -16,7 +16,7 @@ from google.genai import types
 
 from cer import strategia
 from cer.cassa.disponibile import disponibile
-from cer.comuni import _d, _l, numero
+from cer.comuni import come_dict, come_lista, numero
 from cer.sociale.minimo import sociale_minimo
 
 from .agente_adk import MODELLO, root_agent
@@ -56,47 +56,47 @@ def solo_dati(x, chiave: str | None = None, prof: int = 0):
 def riassumi(obs: dict) -> dict:
     """Riassunto già calcolato dal codice (strategia.decide deve essere girata su questa osservazione):
     numeri e codici, mai i testi liberi né le serie grezze."""
-    cer = _d(obs.get("cer"))
-    info = _d(strategia.memoria.get("info"))
-    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
-    ytd = _d(cer.get("year_to_date"))
+    cer = come_dict(obs.get("cer"))
+    info = come_dict(strategia.memoria.get("info"))
+    membri = [m for m in come_lista(cer.get("members")) if isinstance(m, dict)]
+    ytd = come_dict(cer.get("year_to_date"))
     altre = []
-    for x in _l(_d(obs.get("market")).get("cers"))[:10]:
-        x = _d(x)
+    for x in come_lista(come_dict(obs.get("market")).get("cers"))[:10]:
+        x = come_dict(x)
         if x.get("id") == cer.get("id"):
             continue
-        lst = _d(x.get("listino"))
+        lst = come_dict(x.get("listino"))
         altre.append({
             "id": x.get("id"), "membri": x.get("members"), "fiducia": x.get("fiducia"),
             "immissione_max": max([numero(v) for c in ("non_impresa", "impresa")
-                                   for v in _l(_d(lst.get(c)).get("immissione"))] or [0.0]),
+                                   for v in come_lista(come_dict(lst.get(c)).get("immissione"))] or [0.0]),
             "prelievo_max": max([numero(v) for c in ("non_impresa", "impresa")
-                                 for v in _l(_d(lst.get(c)).get("prelievo"))] or [0.0]),
+                                 for v in come_lista(come_dict(lst.get(c)).get("prelievo"))] or [0.0]),
         })
-    off = _d(info.get("offerte"))
+    off = come_dict(info.get("offerte"))
     return solo_dati({
         "turno": obs.get("tick"),
         "turni_totali": obs.get("n_ticks"),
         "cassa_eur": numero(cer.get("cash_cents"), -math.inf) / 100,
         "debito_eur": numero(cer.get("debt_cents")) / 100,
-        "fido_eur": _d(obs.get("limits")).get("fido_eur"),
+        "fido_eur": come_dict(obs.get("limits")).get("fido_eur"),
         "budget_disponibile_eur": round(disponibile(obs), 2),
         "sociale_minimo_eur": round(sociale_minimo(obs), 2),
         "da_inizio_anno": {k: ytd.get(k) for k in ("incentivo_maturato", "sociale", "energia_condivisa_kwh",
                                                     "energia_immessa_kwh", "pagato_imprese")},
         "membri_per_tipo": dict(Counter(str(m.get("type")) for m in membri)),
         "kwp_totali": round(sum(numero(m.get("kwp"), 0, 1000) for m in membri), 1),
-        "usciti_ultimo_turno": len(_l(_d(cer.get("last_tick")).get("usciti"))),
-        "entrati_ultimo_turno": len(_l(_d(cer.get("last_tick")).get("entrati"))),
+        "usciti_ultimo_turno": len(come_lista(come_dict(cer.get("last_tick")).get("usciti"))),
+        "entrati_ultimo_turno": len(come_lista(come_dict(cer.get("last_tick")).get("entrati"))),
         "tariffa_eur_kwh": info.get("tariffa"),
         "quota_condivisa_marginale_immissione_per_fascia": info.get("m_imm"),
         "quota_condivisa_marginale_prelievo_per_fascia": info.get("m_pre"),
         "fase_consumatori_attiva": info.get("fase2"),
         "entrata_attesa_turno_eur": info.get("entrata_attesa"),
         "costo_listino_atteso_turno_eur": info.get("costo_listino"),
-        "membri_a_rischio_uscita": len(_l(info.get("a_rischio"))),
+        "membri_a_rischio_uscita": len(come_lista(info.get("a_rischio"))),
         "k_immissione": info.get("k_imm"),
-        "offerte_proposte": len(_l(off.get("scelti"))),
+        "offerte_proposte": len(come_lista(off.get("scelti"))),
         "candidati_utili": off.get("valutati"),
         "altre_cer": altre,
         "parametri_attuali": info.get("parametri"),

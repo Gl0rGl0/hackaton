@@ -16,7 +16,7 @@ import heapq
 import logging
 from datetime import date, timedelta
 
-from cer.comuni import FASCE, _d, _l, data
+from cer.comuni import FASCE, come_dict, come_lista, data
 from cer.osservazione.analisi import ORE_FASCIA
 from cer.osservazione.meteo import forma
 
@@ -83,13 +83,13 @@ class Campana:
 
 def da_analisi(a, obs: dict, ctx: dict | None) -> Campana | None:
     """Campana della comunità attuale, dal turno osservato fino all'ultimo giorno della partita."""
-    profili = [p for p in a.profili.values() if p.ore]
+    profili = [p for p in a.profili.values() if p.serie_oraria]
     if not profili:
         return None
-    n_ore = max(len(p.ore) for p in profili)
+    n_ore = max(len(p.serie_oraria) for p in profili)
     imm_h, pre_h = [0.0] * n_ore, [0.0] * n_ore
     for p in profili:
-        for h, (i, q) in enumerate(p.ore[:n_ore]):
+        for h, (i, q) in enumerate(p.serie_oraria[:n_ore]):
             imm_h[h] += i
             pre_h[h] += q
     giorni_oss = n_ore / ORE
@@ -110,7 +110,7 @@ def da_analisi(a, obs: dict, ctx: dict | None) -> Campana | None:
     if fine_turno is None:
         return None
     fine = date(fine_turno.year, 12, 31)
-    cal = [c for c in _l(_d(_d(ctx).get("match_start")).get("calendar")) if isinstance(c, dict)]
+    cal = [c for c in come_lista(come_dict(come_dict(ctx).get("match_start")).get("calendar")) if isinstance(c, dict)]
     if cal:
         ultimo = data(cal[-1].get("to"))
         if ultimo and ultimo >= fine_turno:

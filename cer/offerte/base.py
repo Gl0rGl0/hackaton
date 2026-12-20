@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from cer.cassa.disponibile import disponibile
-from cer.comuni import FASCE, _d, data, limite, numero
+from cer.comuni import FASCE, come_dict, data, limite, numero
 from cer.mercato import (FRAZIONE_IMMESSA, GESTIONE_PER_MEMBRO, ORIZZONTE_MAX, PR_FOTOVOLTAICO, PROFILO_CONSUMO,
                          candidati_puliti, costo_listino, listini_concorrenti, profili_tipo, solare_fasce,
                          valore_listino)
@@ -24,9 +24,9 @@ def scegli(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None =
     inizio = data(obs.get("tick_start")) or date.min
     solare = solare_fasce(obs)
     if sum(solare) <= 0:
-        solare = [x * a.giorni for x in a.kwh_per_kwp_f]
+        solare = [x * a.giorni for x in a.kwh_per_kwp_giorno]
     profili = profili_tipo(a, membri)
-    listini_conc = {i: l for i, l, _ in listini_concorrenti(obs, _d(obs.get("cer")).get("id"))}
+    listini_conc = {i: l for i, l, _ in listini_concorrenti(obs, come_dict(obs.get("cer")).get("id"))}
     peso_cons = 1.0 if fase2 else par["peso_consumatori"]
     orizzonte = max(min(a.turni_rimasti - 1, ORIZZONTE_MAX), 0)
     bonus_max = numero(limite(obs, "bonus_max_eur", 0.0))
@@ -54,8 +54,8 @@ def scegli(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None =
         forma = profili.get(c["tipo"], PROFILO_CONSUMO)
         pre = [consumo * forma[f] * (0.6 if produttore else 1.0) for f in range(FASCE)]
         # energia condivisa in più: mai oltre lo spazio libero nella fascia
-        sh_imm = [min(imm[f] * a.m_imm[f], a.spazio_imm_f[f]) for f in range(FASCE)]
-        sh_pre = [min(pre[f] * a.m_pre[f], a.spazio_pre_f[f]) for f in range(FASCE)]
+        sh_imm = [min(imm[f] * a.marginale_immissione[f], a.spazio_immissione[f]) for f in range(FASCE)]
+        sh_pre = [min(pre[f] * a.marginale_prelievo[f], a.spazio_prelievo[f]) for f in range(FASCE)]
         condivisa = sum(sh_imm) + sum(sh_pre)
         premio = sum(listino[c["categoria"]]["immissione"][f] * imm[f]
                      + listino[c["categoria"]]["prelievo"][f] * pre[f] for f in range(FASCE))
@@ -79,7 +79,7 @@ def scegli(a, obs, membri, listino, par, budget, fase2: bool, ctx: dict | None =
         uso[c["id"]] = [p * x for x in sh_imm + sh_pre]
         dettagli[c["id"]] = {"bonus": bonus, "tipo": c["tipo"], "kwh": round(condivisa), "p": round(p, 2)}
 
-    scelti, metodo = ottimizza.zaino(voci, budget, max_n, uso, a.spazio_imm_f + a.spazio_pre_f)
+    scelti, metodo = ottimizza.zaino(voci, budget, max_n, uso, a.spazio_immissione + a.spazio_prelievo)
     offerte = [{"candidate_id": cid, "bonus_eur": dettagli[cid]["bonus"]} for cid in scelti]
     return offerte, {"metodo": metodo, "valutati": len(voci), "scartati": scartati,
                      "scelti": [dict(id=cid, **dettagli[cid]) for cid in scelti]}

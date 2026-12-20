@@ -7,7 +7,7 @@ import logging
 from cer import config, mercato
 from cer.cassa.comune import cassa_eur, fido_eur, pavimento, stato, ultimo_turno
 from cer.cassa.previsione import previsione
-from cer.comuni import _d, _l, data, numero
+from cer.comuni import come_dict, come_lista, data, numero
 from cer.sociale.minimo import sociale_minimo
 
 log = logging.getLogger("cassa")
@@ -16,14 +16,14 @@ LIVELLI = ("verde", "giallo", "arancione", "rosso")
 
 def _riserva(prev: dict, obs, ctx) -> float:
     cfg = config.da_contesto(ctx)
-    r = max(cfg.RISERVA_MIN_EUR, cfg.RISERVA_METEO * numero(_d(prev).get("acconto_mese")))
+    r = max(cfg.RISERVA_MIN_EUR, cfg.RISERVA_METEO * numero(come_dict(prev).get("acconto_mese")))
     if ultimo_turno(obs, ctx):
         r = min(r, cfg.SOCIALE_ULTIMO_MARGINE_EUR)
     return r
 
 
 def _margini(prev: dict, n: int = 2) -> list[float]:
-    return [x["prudente"] - x["pavimento"] for x in _l(_d(prev).get("saldi"))[:n]]
+    return [x["prudente"] - x["pavimento"] for x in come_lista(come_dict(prev).get("saldi"))[:n]]
 
 
 def semaforo(obs: dict, ctx: dict) -> dict:
@@ -54,7 +54,7 @@ def _semaforo(obs, ctx) -> dict:
         grezzo = 1
     else:
         grezzo = 2
-    minima = min([cassa0] + [x["prudente"] for x in _l(prev.get("saldi"))[:2]])
+    minima = min([cassa0] + [x["prudente"] for x in come_lista(prev.get("saldi"))[:2]])
     if cassa0 < -cfg.CRISI_ROSSO_FIDO * fido or minima < -0.8 * fido:
         grezzo = 3
 
@@ -63,7 +63,7 @@ def _semaforo(obs, ctx) -> dict:
     tick = obs.get("tick")
     sem = st.get("sem") if isinstance(st.get("sem"), dict) else {}
     if sem.get("tick") == tick:      # ricalcolo nello stesso turno: si riparte dallo stato del turno prima
-        sem = _d(sem.get("prima"))
+        sem = come_dict(sem.get("prima"))
     livello_prec = int(numero(sem.get("livello"), 0, 3))
     buoni = int(numero(sem.get("buoni"), 0, 100))
     arancioni = int(numero(sem.get("arancioni"), 0, 100))
@@ -110,7 +110,7 @@ def _semaforo(obs, ctx) -> dict:
 def _rosso_ammesso(ctx, prev) -> bool:
     """Il rosso a inizio anno solo se, nello scenario prudente, la cassa torna sopra zero all'ultimo saldo entro
     PONTE_FINO_AL. Si controlla solo quando quel saldo è fra i due prossimi (prima non lo si vede bene)."""
-    saldi = _l(_d(prev).get("saldi"))[:3]
+    saldi = come_lista(come_dict(prev).get("saldi"))[:3]
     for i, s in enumerate(saldi):
         if s["pavimento"] < 0 and i + 1 < len(saldi) and saldi[i + 1]["pavimento"] >= 0 and i <= 1:
             return s["prudente"] >= 0
@@ -127,7 +127,7 @@ def _spendibile(obs, ctx, sem, prev, rosso: bool = True) -> float:
     cfg = config.da_contesto(ctx)
     cassa0 = cassa_eur(obs)
     ammesso = rosso and _rosso_ammesso(ctx, prev)
-    pav = numero(_d(sem).get("pavimento"), -1e7, 0.0) if ammesso else 0.0
+    pav = numero(come_dict(sem).get("pavimento"), -1e7, 0.0) if ammesso else 0.0
     minimo = sociale_minimo(obs)
     p2 = previsione(obs, ctx, sociale_turno=minimo)
     if ultimo_turno(obs, ctx):
@@ -136,7 +136,7 @@ def _spendibile(obs, ctx, sem, prev, rosso: bool = True) -> float:
         return min(lim, numero(dopo, -1e9, 1e9)) if dopo is not None else lim
     a = cassa0 - minimo - pav - cfg.RISERVA_MIN_EUR
     marg = [x["prudente"] - (x["pavimento"] if ammesso else max(0.0, x["pavimento"]))
-            for x in _l(p2.get("saldi"))[:2]]
+            for x in come_lista(p2.get("saldi"))[:2]]
     return min([a] + marg)
 
 
@@ -161,12 +161,12 @@ def spendibile(obs: dict, ctx: dict, rosso: bool = True) -> float:
 def _budget_da_previsione(obs, ctx, sem, prev) -> float:
     """Budget di bonus (in tre rate) che tiene la cassa prevista prudente sopra il pavimento a ogni saldo."""
     cfg = config.da_contesto(ctx)
-    livello = _d(sem).get("livello")
-    max_n = int(numero(_d(_d(obs).get("limits")).get("max_offerte", _d(ctx.get("limiti")).get("max_offerte")), 0, 1000))
+    livello = come_dict(sem).get("livello")
+    max_n = int(numero(come_dict(come_dict(obs).get("limits")).get("max_offerte", come_dict(ctx.get("limiti")).get("max_offerte")), 0, 1000))
     if livello in ("arancione", "rosso"):
         # solo offerte che si pagano da sole (bonus entro la quota d'ingresso): peso nello zaino bonus + quota
         return 2 * cfg.QUOTA_INGRESSO_EUR * min(max_n, 10)
-    saldi = _l(_d(prev).get("saldi"))
+    saldi = come_lista(come_dict(prev).get("saldi"))
     if not saldi:
         return 0.0
     rosso_ok = _rosso_ammesso(ctx, prev)
@@ -178,7 +178,7 @@ def _budget_da_previsione(obs, ctx, sem, prev) -> float:
         quota = 1.0 if livello == "giallo" and k >= 2 else min(k, 3) / 3  # giallo: rientro entro due saldi
         vincoli.append((s["prudente"] - pav - riserva) / quota)
     b = max(0.0, min(vincoli))
-    bonus_max = numero(_d(_d(obs).get("limits")).get("bonus_max_eur"), 0, 1e5)
+    bonus_max = numero(come_dict(come_dict(obs).get("limits")).get("bonus_max_eur"), 0, 1e5)
     return min(b, (bonus_max + cfg.QUOTA_INGRESSO_EUR) * max_n)
 
 

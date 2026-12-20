@@ -18,7 +18,7 @@ from datetime import date
 from cer import config
 from cer.cassa.comune import cassa_eur, fido_eur
 from cer.cassa.previsione import previsione
-from cer.comuni import _d, _l, data, numero
+from cer.comuni import come_dict, come_lista, data, numero
 
 log = logging.getLogger("cassa")
 
@@ -73,7 +73,7 @@ def freno(obs: dict, ctx) -> bool:
     try:
         cfg = config.da_contesto(ctx)
         c = cassa_eur(obs)
-        g = data(_d(obs).get("tick_start"))
+        g = data(come_dict(obs).get("tick_start"))
         if c < -abs(cfg.FRENO_CASSA_EUR) or c < -0.85 * fido_eur(obs, ctx):
             return True
         return dopo_freno(ctx, g) and c < 0
@@ -94,7 +94,7 @@ def margini(obs: dict, ctx, premi_giorno: float | None, sociale_turno: float | N
         if out["freno"]:
             return out
         prev = previsione(obs, ctx, premi_giorno, sociale_turno, 0.0)
-        saldi = _l(_d(prev).get("saldi"))
+        saldi = come_lista(come_dict(prev).get("saldi"))
         oggi = data(obs.get("tick_start"))
         c0 = cassa_eur(obs)
         att = [c0 - pavimento(ctx, oggi)]          # i bonus si pagano solo ai saldi: oggi basta non essere sotto

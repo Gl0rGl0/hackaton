@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from cer.cassa.semaforo import spendibile
-from cer.comuni import _d, limite, numero
+from cer.comuni import come_dict, limite, numero
 from cer.config import interruttore
 
 RISERVA_CASSA_EUR = 1500.0  # non usiamo mai l'ultimo pezzo di fido
@@ -17,7 +17,7 @@ def disponibile(obs: dict, ctx: dict | None = None, rosso: bool = True) -> float
     cassa è negativa debt_cents = −cash_cents). rosso=False: pavimento zero (sociale in più e campagne)."""
     if interruttore(ctx, "USA_CRISI"):
         return spendibile(obs, ctx, rosso=rosso)
-    cer = _d(obs.get("cer"))
+    cer = come_dict(obs.get("cer"))
     cassa = numero(cer.get("cash_cents"), -math.inf) / 100
     debito = numero(cer.get("debt_cents")) / 100
     fido = numero(limite(obs, "fido_eur", 7500.0))

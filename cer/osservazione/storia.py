@@ -30,7 +30,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from cer import config
-from cer.comuni import CATEGORIE, FASCE, _d, _l, data, numero
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista, data, numero
 from cer.percorsi import REGISTRAZIONI
 
 log = logging.getLogger("storia")
@@ -63,7 +63,7 @@ def _iso(d: date | None) -> str | None:
 
 
 def _tick(obs: dict, default: int = -1) -> int:
-    t = numero(_d(obs).get("tick"), lo=-1, hi=1e6, default=default)
+    t = numero(come_dict(obs).get("tick"), lo=-1, hi=1e6, default=default)
     return int(t)
 
 
@@ -100,14 +100,14 @@ def _categoria_tipo(tipo, registro: dict | None = None) -> str:
 def _listino(x, hi: float) -> dict:
     out = {}
     for c in CATEGORIE:
-        cat = _d(_d(x).get(c))
-        out[c] = {k: [round(numero(v, 0.0, hi), 5) for v in (_l(cat.get(k)) + [0] * FASCE)[:FASCE]]
+        cat = come_dict(come_dict(x).get(c))
+        out[c] = {k: [round(numero(v, 0.0, hi), 5) for v in (come_lista(cat.get(k)) + [0] * FASCE)[:FASCE]]
                   for k in ("immissione", "prelievo")}
     return out
 
 
 def _permanenza(x) -> dict:
-    p = _d(x)
+    p = come_dict(x)
     return {c: round(numero(p.get(f"{c}_eur_mese"), 0.0, 1e4), 4) for c in CATEGORIE}
 
 
@@ -125,26 +125,26 @@ def _valore(lst: dict, perm: dict | None, tipo, cat: str, kwh_mese: float | None
     """€/kWh medi che un listino dà a un membro di quel tipo (profilo di riferimento); con kwh_mese noto la
     permanenza mensile entra come €/kWh in più."""
     imm_w, pre_w = _pesi(tipo)
-    lc = _d(_d(lst).get(cat))
-    imm, pre = _l(lc.get("immissione")), _l(lc.get("prelievo"))
+    lc = come_dict(come_dict(lst).get(cat))
+    imm, pre = come_lista(lc.get("immissione")), come_lista(lc.get("prelievo"))
     v = sum(imm_w[f] * numero(imm[f] if f < len(imm) else 0) + pre_w[f] * numero(pre[f] if f < len(pre) else 0)
             for f in range(FASCE))
     if kwh_mese and kwh_mese > 0 and perm:
-        v += numero(_d(perm).get(cat)) / kwh_mese
+        v += numero(come_dict(perm).get(cat)) / kwh_mese
     return v
 
 
 def _livello(lst: dict, cat: str) -> float:
-    lc = _d(_d(lst).get(cat))
-    return sum(numero(x) for k in ("immissione", "prelievo") for x in _l(lc.get(k)))
+    lc = come_dict(come_dict(lst).get(cat))
+    return sum(numero(x) for k in ("immissione", "prelievo") for x in come_lista(lc.get(k)))
 
 
 def _match_start(ctx) -> dict:
-    return _d(_d(ctx).get("match_start"))
+    return come_dict(come_dict(ctx).get("match_start"))
 
 
 def _n_ticks(obs: dict, ms: dict) -> int | None:
-    n = numero(_d(obs).get("n_ticks"), 0, 1e5, 0) or numero(ms.get("n_ticks"), 0, 1e5, 0)
+    n = numero(come_dict(obs).get("n_ticks"), 0, 1e5, 0) or numero(ms.get("n_ticks"), 0, 1e5, 0)
     return int(n) if n >= 1 else None
 
 
@@ -155,22 +155,22 @@ def _turni_finali(n: int, cfg: config.Config) -> int:
 def _data_vincolo(obs: dict, ms: dict, cfg: config.Config) -> date | None:
     """Fine del vincolo iniziale: libero_dal dei membri se il server lo manda (il più frequente), altrimenti
     la data di fondazione (since più vecchio dei membri, o inizio del calendario) più VINCOLO_GIORNI."""
-    membri = [m for m in _l(_d(_d(obs).get("cer")).get("members")) if isinstance(m, dict)]
+    membri = [m for m in come_lista(come_dict(come_dict(obs).get("cer")).get("members")) if isinstance(m, dict)]
     liberi = [d for d in (data(m.get("libero_dal")) for m in membri) if d]
     if liberi:
         return max(set(liberi), key=lambda d: (liberi.count(d), -d.toordinal()))
     since = [d for d in (data(m.get("since")) for m in membri) if d]
     base = min(since) if since else None
     if base is None:
-        cal = [c for c in _l(ms.get("calendar")) if isinstance(c, dict)]
+        cal = [c for c in come_lista(ms.get("calendar")) if isinstance(c, dict)]
         base = data(cal[0].get("from")) if cal else None
     return base + timedelta(days=cfg.VINCOLO_GIORNI) if base else None
 
 
 def _candidati_altre_cer(obs: dict) -> bool:
-    nostro = _d(_d(obs).get("cer")).get("id")
-    for c in _l(_d(_d(obs).get("market")).get("candidates")):
-        cer = _d(c).get("cer_attuale")
+    nostro = come_dict(come_dict(obs).get("cer")).get("id")
+    for c in come_lista(come_dict(come_dict(obs).get("market")).get("candidates")):
+        cer = come_dict(c).get("cer_attuale")
         if isinstance(cer, str) and cer and cer != nostro:
             return True
     return False
@@ -204,9 +204,9 @@ class Storia:
     @classmethod
     def da_dict(cls, x: dict) -> "Storia":
         s = cls(x.get("match_id"))
-        s.turni = [r for r in _l(x.get("turni")) if isinstance(r, dict) and isinstance(r.get("tick"), int)]
-        s.registro = {k: v for k, v in _d(x.get("registro")).items() if isinstance(v, dict)}
-        s.apertura.update(_d(x.get("apertura")))
+        s.turni = [r for r in come_lista(x.get("turni")) if isinstance(r, dict) and isinstance(r.get("tick"), int)]
+        s.registro = {k: v for k, v in come_dict(x.get("registro")).items() if isinstance(v, dict)}
+        s.apertura.update(come_dict(x.get("apertura")))
         md = x.get("marketing_dal")
         s.marketing_dal = md if isinstance(md, int) else None
         return s
@@ -223,11 +223,11 @@ def _voce(reg: dict, pid: str, tick: int) -> dict:
 def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     """Aggiunge il turno di obs alla storia e al registro. Deterministica: la usano sia il turno dal vivo sia
     ricostruisci, così la storia ricostruita è identica."""
-    obs = _d(obs)
-    cer = _d(obs.get("cer"))
-    mercato = _d(obs.get("market"))
-    hi = numero(_d(obs.get("limits")).get("listino_max_eur_kwh"), 0.0, 10.0, 0.0) \
-        or numero(_d(ms.get("limits")).get("listino_max_eur_kwh"), 0.0, 10.0, 0.0) or 1.0
+    obs = come_dict(obs)
+    cer = come_dict(obs.get("cer"))
+    mercato = come_dict(obs.get("market"))
+    hi = numero(come_dict(obs.get("limits")).get("listino_max_eur_kwh"), 0.0, 10.0, 0.0) \
+        or numero(come_dict(ms.get("limits")).get("listino_max_eur_kwh"), 0.0, 10.0, 0.0) or 1.0
     tick = _tick(obs)
     if tick < 0:
         tick = (st.turni[-1]["tick"] + 1) if st.turni else 0
@@ -244,19 +244,19 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     prec = st.ultimo()
 
     # 1. esiti delle offerte del turno prima
-    lt = _d(cer.get("last_tick"))
+    lt = come_dict(cer.get("last_tick"))
     esiti = {}
-    for o in _l(lt.get("offerte")):
-        o = _d(o)
+    for o in come_lista(lt.get("offerte")):
+        o = come_dict(o)
         pid, e = o.get("candidate_id"), o.get("esito")
         if isinstance(pid, str) and e in ("accettata", "rifiutata", "in_corso"):
             esiti[pid] = e
     if prec is not None:
-        for o in _l(_d(prec.get("decisione")).get("offerte")):
+        for o in come_lista(come_dict(prec.get("decisione")).get("offerte")):
             if o.get("id") in esiti:
                 o["esito"] = esiti[o["id"]]
         for pid, e in esiti.items():
-            for o in _l(_d(reg.get(pid)).get("offerte")):
+            for o in come_lista(come_dict(reg.get(pid)).get("offerte")):
                 if o.get("tick") == prec["tick"]:
                     o["esito"] = e
 
@@ -264,13 +264,13 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
     entrati, usciti = [], []
     data_cambio = data(prec.get("da")) if prec else None
     data_cambio = data_cambio or inizio
-    for x in _l(lt.get("entrati")):
-        x = _d(x)
+    for x in come_lista(lt.get("entrati")):
+        x = come_dict(x)
         if isinstance(x.get("id"), str):
             da = x.get("da") if isinstance(x.get("da"), str) else None
             entrati.append({"id": x["id"], "da": da, "bonus": round(numero(x.get("bonus_eur"), 0, 1e6), 2)})
-    for x in _l(lt.get("usciti")):
-        x = _d(x)
+    for x in come_lista(lt.get("usciti")):
+        x = come_dict(x)
         if isinstance(x.get("id"), str):
             verso = x.get("verso") if isinstance(x.get("verso"), str) else None
             usciti.append({"id": x["id"], "verso": verso})
@@ -281,8 +281,8 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
 
     # 3. candidati
     n_cand, con_cer, cand_tipo = 0, 0, {}
-    for c in _l(mercato.get("candidates")):
-        c = _d(c)
+    for c in come_lista(mercato.get("candidates")):
+        c = come_dict(c)
         pid = c.get("id")
         if not isinstance(pid, str):
             continue
@@ -303,8 +303,8 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
 
     # 4. nostri membri
     per_tipo, presenti = {}, set()
-    for m in _l(cer.get("members")):
-        m = _d(m)
+    for m in come_lista(cer.get("members")):
+        m = come_dict(m)
         pid = m.get("id")
         if not isinstance(pid, str):
             continue
@@ -331,8 +331,8 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
 
     # 5. fotografia delle CER (anche la nostra)
     cers = {}
-    for x in _l(mercato.get("cers")):
-        x = _d(x)
+    for x in come_lista(mercato.get("cers")):
+        x = come_dict(x)
         if isinstance(x.get("id"), str):
             cers[x["id"]] = {"listino": _listino(x.get("listino"), hi), "perm": _permanenza(x.get("permanenza")),
                              "membri": int(numero(x.get("members"), 0, 1e6)),
@@ -351,9 +351,9 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
         if _candidati_altre_cer(obs) or (inizio and dv and inizio >= dv):
             ap.update(aperto=True, turno_apertura=tick, data_apertura=_iso(inizio))
 
-    ytd = _d(cer.get("year_to_date"))
-    fc = _d(obs.get("forecast"))
-    sole = sum(numero(v, 0, 2) for g in _l(fc.get("indice_solare")) for v in _l(g)[:24])
+    ytd = come_dict(cer.get("year_to_date"))
+    fc = come_dict(obs.get("forecast"))
+    sole = sum(numero(v, 0, 2) for g in come_lista(fc.get("indice_solare")) for v in come_lista(g)[:24])
     rec = {
         "tick": tick, "da": _iso(inizio), "a": _iso(data(obs.get("tick_end"))), "nostro_id": nostro,
         "noi": {"cassa": round(numero(cer.get("cash_cents"), -1e12, 1e12) / 100, 2),
@@ -366,7 +366,7 @@ def _applica(st: Storia, obs: dict, ms: dict, cfg: config.Config) -> dict:
                   "offerte": [{"id": k, "esito": v} for k, v in sorted(esiti.items())]},
         "cer": cers,
         "candidati": {"n": n_cand, "con_cer": con_cer, "per_tipo": cand_tipo},
-        "meteo": {"sole": round(sole, 2), "n_eventi": len(_l(fc.get("eventi")))},
+        "meteo": {"sole": round(sole, 2), "n_eventi": len(come_lista(fc.get("eventi")))},
     }
     if decisione_vecchia is not None:
         rec["decisione"] = decisione_vecchia
@@ -401,7 +401,7 @@ def _fase(st: Storia, rec: dict, obs: dict, ms: dict, cfg: config.Config) -> str
 
 
 def _registra(st: Storia, obs: dict, decisione: dict, previsioni: dict | None = None) -> None:
-    obs, decisione = _d(obs), _d(decisione)
+    obs, decisione = come_dict(obs), come_dict(decisione)
     tick = _tick(obs)
     rec = st.turno(tick) if tick >= 0 else st.ultimo()
     if rec is None:
@@ -410,8 +410,8 @@ def _registra(st: Storia, obs: dict, decisione: dict, previsioni: dict | None = 
     hi = 10.0
     lst = _listino(decisione.get("listino"), hi)
     offerte = []
-    for o in _l(decisione.get("offerte")):
-        o = _d(o)
+    for o in come_lista(decisione.get("offerte")):
+        o = come_dict(o)
         pid = o.get("candidate_id")
         if not isinstance(pid, str):
             continue
@@ -428,13 +428,13 @@ def _registra(st: Storia, obs: dict, decisione: dict, previsioni: dict | None = 
                 vantaggio = round(min(99.0, _valore(lst, None, tipo, cat) / v_or), 3)
         voce = {"id": pid, "bonus": bonus, "tipo": tipo, "cer": origine, "kwp": r.get("kwp"),
                 "consumo_kwh": r.get("consumo_kwh"), "vantaggio": vantaggio, "esito": "in_corso"}
-        p = _d(previsioni).get(pid)
+        p = come_dict(previsioni).get(pid)
         if isinstance(p, (int, float)) and not isinstance(p, bool) and math.isfinite(p):
             voce["p"] = round(min(max(float(p), 0.0), 1.0), 4)
         offerte.append(voce)
     campagne = []
-    for c in _l(decisione.get("campagne")):
-        c = _d(c)
+    for c in come_lista(decisione.get("campagne")):
+        c = come_dict(c)
         campagne.append({"tipo": c.get("tipo") if isinstance(c.get("tipo"), str) else None,
                          "contatti": int(numero(c.get("contatti"), 0, 1e6)),
                          "puntata_eur": round(numero(c.get("puntata_eur"), 0, 1e4), 2)})
@@ -471,7 +471,7 @@ def _segnali_turno(st: Storia, rec: dict) -> dict:
     # S1: offerte ad aziende accettate su risolte, nelle decisioni dei 2 turni prima
     acc = tot = 0
     for r in turni[-3:-1]:
-        for o in _l(_d(r.get("decisione")).get("offerte")):
+        for o in come_lista(come_dict(r.get("decisione")).get("offerte")):
             if _azienda(o.get("tipo")) and o.get("esito") in ("accettata", "rifiutata"):
                 tot += 1
                 acc += o["esito"] == "accettata"
@@ -493,19 +493,19 @@ def _segnali_turno(st: Storia, rec: dict) -> dict:
         r3 = min(10.0, nostro / best)
     else:
         r3 = 1.0 if nostro <= 1e-9 else 10.0
-    rapporti = [r3] + [_d(_d(r.get("segnali")).get("S3")).get("rapporto") for r in turni[-2:-1]]
+    rapporti = [r3] + [come_dict(come_dict(r.get("segnali")).get("S3")).get("rapporto") for r in turni[-2:-1]]
     v3 = _mediana(rapporti)
     out["S3"] = {"valore": round(v3, 4), "rapporto": round(r3, 4), "nostro_eur_kwh": round(nostro, 5),
                  "miglior_eur_kwh": round(best, 5), "miglior_cer": chi, "allarme": bool(v3 < S3_SOGLIA)}
 
     # S4: aziende entrate e uscite nel turno chiuso
-    ent = sum(1 for x in rec["esiti"]["entrati"] if _azienda(_d(reg.get(x["id"])).get("tipo")))
-    usc = sum(1 for x in rec["esiti"]["usciti"] if _azienda(_d(reg.get(x["id"])).get("tipo")))
+    ent = sum(1 for x in rec["esiti"]["entrati"] if _azienda(come_dict(reg.get(x["id"])).get("tipo")))
+    usc = sum(1 for x in rec["esiti"]["usciti"] if _azienda(come_dict(reg.get(x["id"])).get("tipo")))
     out["S4"] = {"valore": ent - usc, "entrate": ent, "uscite": usc, "allarme": usc > ent}
 
     # S5: accettazioni previste vs vere sulle offerte risolte ora. Senza previsioni (ctx["previsione_offerte"]
     # non fornito) si mostra lo scarto dal riferimento 0,5 ma senza allarme.
-    ris = [o for o in _l(_d(turni[-2].get("decisione")).get("offerte")) if o.get("esito") in ("accettata", "rifiutata")] \
+    ris = [o for o in come_lista(come_dict(turni[-2].get("decisione")).get("offerte")) if o.get("esito") in ("accettata", "rifiutata")] \
         if len(turni) >= 2 else []
     con_p = [o for o in ris if isinstance(o.get("p"), (int, float))]
     if len(con_p) >= S5_MIN_OFFERTE:
@@ -543,7 +543,7 @@ def _avversari(st: Storia) -> dict:
         for r in st.turni:
             for x in r["esiti"][chiave]:
                 c = x.get(campo)
-                if c and (not solo_aziende or _azienda(_d(reg.get(x["id"])).get("tipo"))):
+                if c and (not solo_aziende or _azienda(come_dict(reg.get(x["id"])).get("tipo"))):
                     out[c] = out.get(c, 0) + 1
         return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
 
@@ -585,11 +585,11 @@ def segnali(st: Storia, cfg: config.Config | None = None) -> dict:
     rec = st.ultimo()
     if rec is None:
         return {}
-    prima = _d(st.turni[-2].get("segnali")) if len(st.turni) >= 2 else {}
+    prima = come_dict(st.turni[-2].get("segnali")) if len(st.turni) >= 2 else {}
     out = {}
     for k in ("S1", "S2", "S3", "S4", "S5"):
-        s = dict(_d(_d(rec.get("segnali")).get(k)))
-        s["attivo"] = bool(s.get("allarme") and _d(prima.get(k)).get("allarme"))
+        s = dict(come_dict(come_dict(rec.get("segnali")).get(k)))
+        s["attivo"] = bool(s.get("allarme") and come_dict(prima.get(k)).get("allarme"))
         out[k] = s
     piano = []
     if st.apertura.get("aperto"):
@@ -612,7 +612,7 @@ def segnali(st: Storia, cfg: config.Config | None = None) -> dict:
 # ------------------------------------------------------------------ persistenza
 
 def _cartella(ctx, match_id) -> tuple[Path, bool]:
-    base = _d(_d(ctx).get("stato")).get("E_cartella")
+    base = come_dict(come_dict(ctx).get("stato")).get("E_cartella")
     esplicita = bool(base)
     return Path(base or CARTELLA_BASE) / str(match_id or "senza_match"), esplicita
 
@@ -674,7 +674,7 @@ def ricostruisci(cartella, fino_a: int | None = None, cfg: config.Config | None 
     try:
         cartella = Path(cartella)
         cfg = cfg or config.C
-        ms = _d(match_start) or _d(_leggi(cartella / "match_start.json"))
+        ms = come_dict(match_start) or come_dict(_leggi(cartella / "match_start.json"))
         st = Storia(ms.get("match_id"))
         return _completa(st, cartella, fino_a, ms, cfg)
     except Exception:  # noqa: BLE001
@@ -693,7 +693,7 @@ def _carica(match_id, tick: int, ctx, ms: dict, cfg: config.Config) -> Storia:
         if isinstance(x, dict) and x.get("versione") == VERSIONE and x.get("match_id") == match_id:
             st = Storia.da_dict(x)
             st.turni = [r for r in st.turni if r["tick"] < tick]
-        ms = ms or _d(_leggi(cart / "match_start.json"))
+        ms = ms or come_dict(_leggi(cart / "match_start.json"))
         return _completa(st, cart, tick, ms, cfg)
     except Exception:  # noqa: BLE001
         log.exception("storia: caricamento fallito, riparto da zero")
@@ -710,7 +710,7 @@ def aggiorna(obs: dict, ctx: dict) -> None:
     if not cfg.USA_STORIA:
         return
     try:
-        obs = _d(obs)
+        obs = come_dict(obs)
         stato = ctx.setdefault("stato", {})
         if not isinstance(stato, dict):
             stato = ctx["stato"] = {}
@@ -740,11 +740,11 @@ def registra_decisione(obs: dict, decisione: dict, ctx: dict) -> None:
     if not isinstance(ctx, dict) or not config.da_contesto(ctx, config.C).USA_STORIA:
         return
     try:
-        st = _d(ctx.get("stato")).get("E_storia")
+        st = come_dict(ctx.get("stato")).get("E_storia")
         if not isinstance(st, Storia):
             return
         _registra(st, obs, decisione, ctx.get("previsione_offerte"))
-        _salva(st, ctx, _tick(_d(obs)))
+        _salva(st, ctx, _tick(come_dict(obs)))
     except Exception as e:  # noqa: BLE001
         log.exception("storia: registrazione della decisione fallita")
         ctx.setdefault("errori", []).append(f"storia.registra_decisione: {e!r}"[:200])
@@ -753,7 +753,7 @@ def registra_decisione(obs: dict, decisione: dict, ctx: dict) -> None:
 def registro(ctx: dict) -> dict:
     """Registro delle persone: id -> {tipo, categoria, kwp, consumo_kwh, cer, libero_dal, visto_tick,
     primo_tick, offerte: [{tick, bonus, esito}], nostro}."""
-    r = _d(ctx).get("registro")
+    r = come_dict(ctx).get("registro")
     return r if isinstance(r, dict) else {}
 
 
@@ -761,7 +761,7 @@ def mercato_aperto(obs: dict, ctx: dict) -> bool:
     """Senza storia: il mercato è aperto quando fra i candidati compare qualcuno con cer_attuale di un'altra
     CER, o quando tick_start è dalla data di fine del vincolo iniziale in poi."""
     try:
-        obs = _d(obs)
+        obs = come_dict(obs)
         if _candidati_altre_cer(obs):
             return True
         inizio = data(obs.get("tick_start"))
@@ -776,7 +776,7 @@ def fase_da_calendario(obs: dict, ctx: dict) -> str | None:
     """Stima della fase senza storia: finale negli ultimi max(2, round(TURNI_FINALI_FRAZIONE × n_ticks)) turni,
     preparazione prima dell'apertura del mercato, altrimenti None (la decide la storia)."""
     try:
-        obs, cfg = _d(obs), config.da_contesto(ctx, config.C)
+        obs, cfg = come_dict(obs), config.da_contesto(ctx, config.C)
         tick, n = _tick(obs), _n_ticks(obs, _match_start(ctx))
         if n and tick >= 0 and tick >= n - _turni_finali(n, cfg):
             return "finale"

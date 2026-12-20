@@ -48,7 +48,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from cer import config
-from cer.comuni import CATEGORIE, FASCE, _d, _l
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista
 from cer.percorsi import REGISTRAZIONI
 
 ORE_FASCIA = 24 // FASCE
@@ -102,13 +102,13 @@ def _pulisci(d: dict) -> dict:
 
 
 def _serie_oraria(m: dict, inizio_default):
-    lt = _d(m.get("last_tick_kwh"))
+    lt = come_dict(m.get("last_tick_kwh"))
     ini = _dt(lt.get("inizio")) or inizio_default
     ore = int(_num(lt.get("ore")))
     if ini is None or ore <= 0 or ore > 24 * 400:
         return None
     imm, pre = {}, {}
-    for r in _l(lt.get("serie")):
+    for r in come_lista(lt.get("serie")):
         if not isinstance(r, list) or len(r) < 3 or isinstance(r[0], bool) or not isinstance(r[0], int):
             continue
         h = r[0]
@@ -180,7 +180,7 @@ class Partita:
             obs = self.osservazione(t)
             self.turni[t] = self._riassumi(obs)
             if t - 1 in self.turni:
-                self.listini_registrati[t - 1] = _d(_d(obs.get("cer")).get("listino"))
+                self.listini_registrati[t - 1] = come_dict(come_dict(obs.get("cer")).get("listino"))
                 self.periodi[t - 1] = self._periodo(obs, t - 1, prec)
             prec = self.turni[t].inizio
             del obs
@@ -194,30 +194,30 @@ class Partita:
         return json.loads(self.file_turni[t].read_text())
 
     def _riassumi(self, obs: dict) -> Turno:
-        cer = _d(obs.get("cer"))
-        lt = _d(cer.get("last_tick"))
+        cer = come_dict(obs.get("cer"))
+        lt = come_dict(cer.get("last_tick"))
         estratti = {}
-        for e in _l(cer.get("estratti_mensili")):
-            e = _d(e)
+        for e in come_lista(cer.get("estratti_mensili")):
+            e = come_dict(e)
             if isinstance(e.get("month"), int):
-                estratti[e["month"]] = {k: _num(v) for k, v in _d(e.get("cer_totali")).items()}
-        lim_ms = _d(_d(self.match_start).get("limits"))
+                estratti[e["month"]] = {k: _num(v) for k, v in come_dict(e.get("cer_totali")).items()}
+        lim_ms = come_dict(come_dict(self.match_start).get("limits"))
         return Turno(
             tick=int(_num(obs.get("tick"))), inizio=_dt(obs.get("tick_start")), fine=_dt(obs.get("tick_end")),
             cassa=int(_num(cer.get("cash_cents"))), debito=int(_num(cer.get("debt_cents"))),
-            movimenti={k: int(_num(v)) for k, v in _d(lt.get("movimenti_cents")).items()},
-            entrati=[(e.get("id"), _num(e.get("bonus_eur"))) for e in _l(lt.get("entrati")) if isinstance(e, dict)],
-            membri={m.get("id"): (m.get("category"), m.get("type")) for m in _l(cer.get("members"))
+            movimenti={k: int(_num(v)) for k, v in come_dict(lt.get("movimenti_cents")).items()},
+            entrati=[(e.get("id"), _num(e.get("bonus_eur"))) for e in come_lista(lt.get("entrati")) if isinstance(e, dict)],
+            membri={m.get("id"): (m.get("category"), m.get("type")) for m in come_lista(cer.get("members"))
                     if isinstance(m, dict) and isinstance(m.get("id"), str)},
-            estratti=estratti, ytd={k: _num(v) for k, v in _d(cer.get("year_to_date")).items()},
+            estratti=estratti, ytd={k: _num(v) for k, v in come_dict(cer.get("year_to_date")).items()},
             candidati={c.get("id"): (c.get("category"), c.get("type"))
-                       for c in _l(_d(obs.get("market")).get("candidates"))
+                       for c in come_lista(come_dict(obs.get("market")).get("candidates"))
                        if isinstance(c, dict) and isinstance(c.get("id"), str)},
-            fido=_num(_d(obs.get("limits")).get("fido_eur"), _num(lim_ms.get("fido_eur"))))
+            fido=_num(come_dict(obs.get("limits")).get("fido_eur"), _num(lim_ms.get("fido_eur"))))
 
     def _periodo(self, obs: dict, p: int, inizio_default) -> Periodo:
         per = None
-        for m in _l(_d(obs.get("cer")).get("members")):
+        for m in come_lista(come_dict(obs.get("cer")).get("members")):
             if not isinstance(m, dict) or not isinstance(m.get("id"), str):
                 continue
             s = _serie_oraria(m, inizio_default)
@@ -310,7 +310,7 @@ def ricostruisci(cartella) -> dict:
         max_diff = max(max_diff, abs(diff))
         righe.append({"tick": t, "cassa_registrata": tu.cassa, "cassa_ricostruita": cassa, "differenza": diff,
                       "sociale_versato_eur": -tu.movimenti.get("sociale", 0) / 100, "sociale_deciso_prima_eur": soc_prec})
-        soc_prec = _num(_d(P.decisioni_giocate.get(t)).get("sociale_eur"))
+        soc_prec = _num(come_dict(P.decisioni_giocate.get(t)).get("sociale_eur"))
     return {"righe": righe, "max_differenza_cent": max_diff, "turni": len(righe)}
 
 
@@ -320,14 +320,14 @@ def _listino_di(dec, P: Partita, p: int) -> dict:
     if isinstance(dec, dict) and isinstance(dec.get("listino"), dict):
         return dec["listino"]
     if p in P.decisioni_giocate:
-        return _d(P.decisioni_giocate[p].get("listino"))
+        return come_dict(P.decisioni_giocate[p].get("listino"))
     return P.listini_registrati.get(p, {})
 
 
 def _prezzi(listino: dict, cat: str):
-    c = _d(_d(listino).get(cat))
-    return ([_num(x) for x in (_l(c.get("immissione")) + [0.0] * FASCE)[:FASCE]],
-            [_num(x) for x in (_l(c.get("prelievo")) + [0.0] * FASCE)[:FASCE]])
+    c = come_dict(come_dict(listino).get(cat))
+    return ([_num(x) for x in (come_lista(c.get("immissione")) + [0.0] * FASCE)[:FASCE]],
+            [_num(x) for x in (come_lista(c.get("prelievo")) + [0.0] * FASCE)[:FASCE]])
 
 
 def premi_periodo_mese(P: Partita, p: int, listino: dict, escludi=frozenset()) -> dict:
@@ -394,11 +394,11 @@ def pavimento(cfg: config.Config, giorno: date) -> float:
 
 
 def _offerte(dec) -> dict:
-    return {o.get("candidate_id"): _num(o.get("bonus_eur")) for o in _l(_d(dec).get("offerte")) if isinstance(o, dict)}
+    return {o.get("candidate_id"): _num(o.get("bonus_eur")) for o in come_lista(come_dict(dec).get("offerte")) if isinstance(o, dict)}
 
 
 def _perm(dec) -> dict:
-    pm = _d(_d(dec).get("permanenza"))
+    pm = come_dict(come_dict(dec).get("permanenza"))
     return {"non_impresa": _num(pm.get("non_impresa_eur_mese")), "impresa": _num(pm.get("impresa_eur_mese"))}
 
 
@@ -528,7 +528,7 @@ def simula(cartella, decisioni: dict | None = None, cfg: config.Config | None = 
             cassa.append(cassa_sim)
             continue
         dec_prec = dec_di(t - 1)
-        soc = _num(_d(dec_prec).get("sociale_eur"))
+        soc = _num(come_dict(dec_prec).get("sociale_eur"))
         sociale_pagato += soc
         mov = tu.movimenti
         delta = 100 * cfg.QUOTA_INGRESSO_EUR * sum(1 for ti, _, _ in ipotetici if ti == t)
@@ -564,7 +564,7 @@ def simula(cartella, decisioni: dict | None = None, cfg: config.Config | None = 
     # saldi dopo l'ultima decisione (stimati)
     t_last = P.ticks[-1]
     dec_last = dec_di(t_last)
-    soc_last = _num(_d(dec_last).get("sociale_eur"))
+    soc_last = _num(come_dict(dec_last).get("sociale_eur"))
     cassa_fine = cassa_sim - round(soc_last * 100)
     inc = incentivo_per_mese(P)["stima"]
     ultimo_saldato = max(P.saldi) if P.saldi else -1
@@ -680,7 +680,7 @@ def ciclo_chiuso(cartella, cfg: config.Config | None = None, scenario: Scenario 
             if t - 1 in decisioni:
                 dp = decisioni[t - 1]
                 cer["listino"], cer["permanenza"] = dp["listino"], dp["permanenza"]
-                soc_gioc += _num(_d(P.decisioni_giocate.get(t - 1)).get("sociale_eur"))
+                soc_gioc += _num(come_dict(P.decisioni_giocate.get(t - 1)).get("sociale_eur"))
                 soc_nuovo += _num(dp.get("sociale_eur"))
                 ytd = cer.get("year_to_date")
                 if isinstance(ytd, dict) and "sociale" in ytd:

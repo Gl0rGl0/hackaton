@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 
-from cer.comuni import CATEGORIE, FASCE, _d, _l
+from cer.comuni import CATEGORIE, FASCE, come_dict, come_lista
 from cer.osservazione.analisi import KWP_MAX_TIPO
 
 CANALI = ("immissione", "prelievo")
@@ -101,22 +101,22 @@ class _Lettore:
         return out
 
     def listino(self, campo: str, x, hi: float, ultimo) -> dict:
-        x, ultimo = _d(x), _d(ultimo)
-        return {c: {k: self.serie6(f"{campo}.{c}.{k}", _d(x.get(c)).get(k), hi, _d(ultimo.get(c)).get(k))
+        x, ultimo = come_dict(x), come_dict(ultimo)
+        return {c: {k: self.serie6(f"{campo}.{c}.{k}", come_dict(x.get(c)).get(k), hi, come_dict(ultimo.get(c)).get(k))
                     for k in CANALI} for c in CATEGORIE}
 
     def permanenza(self, campo: str, x, ultimo) -> dict:
-        x, ultimo = _d(x), _d(ultimo)
+        x, ultimo = come_dict(x), come_dict(ultimo)
         return {k: self.campo(f"{campo}.{k}", x.get(k), 0.0, 1e5, _num(ultimo.get(k)), 0.0)
                 for k in ("non_impresa_eur_mese", "impresa_eur_mese")}
 
     # ---- blocchi ----
     def limiti(self, x) -> dict:
-        ms = _d(_d(self.ctx.get("match_start")).get("limits"))
-        ultimo = _d(self.mem.get("A_limiti"))
+        ms = come_dict(come_dict(self.ctx.get("match_start")).get("limits"))
+        ultimo = come_dict(self.mem.get("A_limiti"))
         if x is not None and not isinstance(x, dict):
             self.anomalia("limits", "non è un oggetto")
-        x = _d(x)
+        x = come_dict(x)
         out = {k: v for k, v in x.items() if k not in LIMITI_NUMERICI and k not in ("tipi_candidato", "fasce")}
         validi = {}
         for k, (lo, hi, intero) in LIMITI_NUMERICI.items():
@@ -138,9 +138,9 @@ class _Lettore:
             self.anomalia("limits.puntata", "min oltre max: max = min")
             out["puntata_max_eur"] = out["puntata_min_eur"]
         if "tipi_candidato" in x:
-            t = [s for s in _l(x["tipi_candidato"]) if isinstance(s, str) and 0 < len(s) <= 60]
-            if not t or len(t) != len(_l(x["tipi_candidato"])):
-                rip = _l(ultimo.get("tipi_candidato")) or self.tipi_ms()
+            t = [s for s in come_lista(x["tipi_candidato"]) if isinstance(s, str) and 0 < len(s) <= 60]
+            if not t or len(t) != len(come_lista(x["tipi_candidato"])):
+                rip = come_lista(ultimo.get("tipi_candidato")) or self.tipi_ms()
                 self.anomalia("limits.tipi_candidato", "ultimo valido" if rip else "filtrato")
                 t = rip or t
             else:
@@ -156,9 +156,9 @@ class _Lettore:
         return out
 
     def tipi_ms(self) -> list:
-        ms = _d(self.ctx.get("match_start"))
-        t = ms.get("tipi_candidato") or _d(ms.get("limits")).get("tipi_candidato")
-        return [s for s in _l(t) if isinstance(s, str)]
+        ms = come_dict(self.ctx.get("match_start"))
+        t = ms.get("tipi_candidato") or come_dict(ms.get("limits")).get("tipi_candidato")
+        return [s for s in come_lista(t) if isinstance(s, str)]
 
     def membro(self, m: dict, ultimo: dict, tipi: set) -> dict:
         out = dict(m)
@@ -191,7 +191,7 @@ class _Lettore:
         if not isinstance(x, list):
             self.anomalia("cer.members", "non è una lista: vuota")
             return []
-        ultimi = _d(self.mem.get("A_membri"))
+        ultimi = come_dict(self.mem.get("A_membri"))
         tipi = set(self.tipi_ms()) | set(KWP_MAX_TIPO)
         out, visti, nuovi = [], set(), {}
         for m in x:
@@ -202,17 +202,17 @@ class _Lettore:
                 self.anomalia("cer.members", "duplicato: tolto")
                 continue
             visti.add(m["id"])
-            n = self.membro(m, _d(ultimi.get(m["id"])), tipi)
+            n = self.membro(m, come_dict(ultimi.get(m["id"])), tipi)
             out.append(n)
             nuovi[m["id"]] = {k: n.get(k) for k in ("type", "category", "kwp", "battery_kwh")}
         self.mem["A_membri"] = {**ultimi, **nuovi}
         return out
 
     def ytd(self, x) -> dict:
-        ultimo = _d(self.mem.get("A_ytd"))
+        ultimo = come_dict(self.mem.get("A_ytd"))
         if x is not None and not isinstance(x, dict):
             self.anomalia("cer.year_to_date", "non è un oggetto")
-        x = _d(x)
+        x = come_dict(x)
         out = dict(x)
         for k in YTD:
             if k not in x and k not in ultimo:
@@ -237,7 +237,7 @@ class _Lettore:
     def last_tick(self, x) -> dict:
         if x is not None and not isinstance(x, dict):
             self.anomalia("cer.last_tick", "non è un oggetto")
-        x = _d(x)
+        x = come_dict(x)
         out = dict(x)
         for k in ("entrati", "usciti", "offerte", "campagne", "errori"):
             if k in x:
@@ -261,14 +261,14 @@ class _Lettore:
         return out
 
     def cer(self, x, listino_max: float) -> dict:
-        ultimo = _d(self.mem.get("A_cer"))
+        ultimo = come_dict(self.mem.get("A_cer"))
         if not isinstance(x, dict):
             self.anomalia("cer", "non è un oggetto")
             x = {}
         out = dict(x)
         cid = x.get("id")
         if not isinstance(cid, str):
-            rip = ultimo.get("id") or _d(self.ctx.get("match_start")).get("cer_id")
+            rip = ultimo.get("id") or come_dict(self.ctx.get("match_start")).get("cer_id")
             if rip:
                 self.anomalia("cer.id", "ultimo valido")
                 out["id"] = rip
@@ -300,14 +300,14 @@ class _Lettore:
         if not isinstance(x, list):
             self.anomalia("market.cers", "non è una lista: vuota")
             return []
-        ultimi = _d(self.mem.get("A_cers"))
+        ultimi = come_dict(self.mem.get("A_cers"))
         out, nuovi, visti = [], {}, set()
         for c in x:
             if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c["id"] in visti:
                 self.anomalia("market.cers", "senza id o duplicata: tolta")
                 continue
             visti.add(c["id"])
-            u = _d(ultimi.get(c["id"]))
+            u = come_dict(ultimi.get(c["id"]))
             n = dict(c)
             if "listino" in c or "listino" in u:
                 n["listino"] = self.listino("market.cers.listino", c.get("listino"), max(listino_max, 1.0),
@@ -330,7 +330,7 @@ class _Lettore:
         if not isinstance(x, list):
             self.anomalia("market.candidates", "non è una lista: vuota")
             return []
-        ultimi = _d(self.mem.get("A_cand"))
+        ultimi = come_dict(self.mem.get("A_cand"))
         tipi = set(self.tipi_ms()) | set(KWP_MAX_TIPO)
         out, nuovi, visti = [], {}, set()
         for c in x:
@@ -341,7 +341,7 @@ class _Lettore:
                 self.anomalia("market.candidates", "duplicato: tolto")
                 continue
             visti.add(c["id"])
-            u = _d(ultimi.get(c["id"]))
+            u = come_dict(ultimi.get(c["id"]))
             n = dict(c)
             tipo = c.get("type")
             if not isinstance(tipo, str) or tipo not in tipi:
@@ -397,7 +397,7 @@ class _Lettore:
             if vals:
                 per_ora.append(vals[len(vals) // 2])
             else:
-                u = [_num(d[h], lo, hi) for d in _l(ultima) if isinstance(d, list) and len(d) > h]
+                u = [_num(d[h], lo, hi) for d in come_lista(ultima) if isinstance(d, list) and len(d) > h]
                 u = sorted(v for v in u if v is not None)
                 per_ora.append(u[len(u) // 2] if u else default)
         for g in giorni:
@@ -408,10 +408,10 @@ class _Lettore:
         return giorni
 
     def forecast(self, x) -> dict:
-        ultimo = _d(self.mem.get("A_forecast"))
+        ultimo = come_dict(self.mem.get("A_forecast"))
         if x is not None and not isinstance(x, dict):
             self.anomalia("forecast", "non è un oggetto")
-        x = _d(x)
+        x = come_dict(x)
         out = dict(x)  # avvisi e altri testi restano come sono, non letti
         if "giorni" in x or "giorni" in ultimo:
             out["giorni"] = self.campo("forecast.giorni", x.get("giorni"), 1, 400, ultimo.get("giorni"), 1,
@@ -454,7 +454,7 @@ def normalizza(obs: dict, ctx: dict | None = None) -> dict:
         lt.anomalia("osservazione", "non è un oggetto")
         obs = {}
     out = dict(obs)
-    ms = _d(ctx.get("match_start"))
+    ms = come_dict(ctx.get("match_start"))
     u_tick = lt.mem.get("A_tick")
     out["tick"] = lt.campo("tick", obs.get("tick"), 0, 1e6, (u_tick + 1) if isinstance(u_tick, int) else None, 0,
                            intero=True)
@@ -476,7 +476,7 @@ def normalizza(obs: dict, ctx: dict | None = None) -> dict:
     mk = obs.get("market")
     if mk is not None and not isinstance(mk, dict):
         lt.anomalia("market", "non è un oggetto")
-    mk = _d(mk)
+    mk = come_dict(mk)
     out["market"] = {**mk, "cers": lt.cers(mk.get("cers"), lmax), "candidates": lt.candidati(mk.get("candidates"))}
     if "forecast" in obs or lt.mem.get("A_forecast"):
         out["forecast"] = lt.forecast(obs.get("forecast"))
@@ -500,9 +500,9 @@ def controlla(obs: dict, ctx: dict) -> list[str]:
 def limiti(obs: dict, ctx: dict) -> dict:
     """limits del turno uniti a quelli di match_start (A5): il turno vince, match_start riempie i buchi
     (permanenza_max_eur_mese manca nei turni) e tipi_candidato può stare in cima a match_start."""
-    ms = _d(_d(ctx).get("match_start"))
-    out = dict(_d(ms.get("limits")))
+    ms = come_dict(come_dict(ctx).get("match_start"))
+    out = dict(come_dict(ms.get("limits")))
     if "tipi_candidato" not in out and isinstance(ms.get("tipi_candidato"), list):
         out["tipi_candidato"] = ms["tipi_candidato"]
-    out.update({k: v for k, v in _d(_d(obs).get("limits")).items() if v is not None})
+    out.update({k: v for k, v in come_dict(come_dict(obs).get("limits")).items() if v is not None})
     return out

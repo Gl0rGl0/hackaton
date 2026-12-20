@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from cer.comuni import _d, _l, numero
+from cer.comuni import come_dict, come_lista, numero
 from cer.offerte import valore
 
 log = logging.getLogger("campagne")
@@ -39,9 +39,9 @@ def _stato(ctx: dict) -> dict:
 
 
 def _lim(obs: dict, ctx: dict, chiave: str, default):
-    v = _d(_d(ctx).get("limiti")).get(chiave)
+    v = come_dict(come_dict(ctx).get("limiti")).get(chiave)
     if v is None:
-        v = _d(obs.get("limits")).get(chiave)
+        v = come_dict(obs.get("limits")).get(chiave)
     return default if v is None else v
 
 
@@ -57,7 +57,7 @@ def segna_ack(ctx: dict, accettato: bool) -> None:
 def decidi(obs: dict, ctx: dict, budget: float) -> list[dict]:
     """Lista di campagne {"tipo", "contatti", "puntata_eur"} entro i guardrail (D9)."""
     try:
-        return _decidi(_d(obs), ctx if isinstance(ctx, dict) else {}, budget)
+        return _decidi(come_dict(obs), ctx if isinstance(ctx, dict) else {}, budget)
     except Exception:  # noqa: BLE001
         log.exception("campagne.decidi fallito")
         return []
@@ -68,19 +68,19 @@ def _misura(obs: dict, st: dict, tick: int, tipi: set, ctx: dict) -> None:
     if st.get("misurato") == tick:
         return
     st["misurato"] = tick
-    cer = _d(obs.get("cer"))
-    lt = _d(cer.get("last_tick"))
-    tipo_di = {m.get("id"): m.get("type") for m in _l(cer.get("members")) if isinstance(m, dict)}
-    offerte_prima = set(_d(_d(_d(ctx.get("stato")).get("D_offerte")).get(str(tick - 1))))
+    cer = come_dict(obs.get("cer"))
+    lt = come_dict(cer.get("last_tick"))
+    tipo_di = {m.get("id"): m.get("type") for m in come_lista(cer.get("members")) if isinstance(m, dict)}
+    offerte_prima = set(come_dict(come_dict(come_dict(ctx.get("stato")).get("D_offerte")).get(str(tick - 1))))
     spont: dict = {}
-    for e in _l(lt.get("entrati")):
-        e = _d(e)
+    for e in come_lista(lt.get("entrati")):
+        e = come_dict(e)
         if e.get("da") is None and e.get("id") not in offerte_prima and numero(e.get("bonus_eur")) <= 0:
             t = tipo_di.get(e.get("id"))
             if t in tipi:
                 spont[t] = spont.get(t, 0) + 1
     prima = st["inviate"].get(str(tick - 1)) or []
-    if prima and _l(lt.get("errori")):
+    if prima and come_lista(lt.get("errori")):
         st["spento_tutto"] = True   # rifiuto o errore dopo un invio: prudenza, spente per tutta la partita
         return
     fatti = {c["tipo"]: c for c in prima}
@@ -96,7 +96,7 @@ def _misura(obs: dict, st: dict, tick: int, tipi: set, ctx: dict) -> None:
         v = valore.tipico(t, {"match_start": ctx.get("match_start"), "tick_start": obs.get("tick_start")},
                           obs.get("tick_start"))["incentivo_eur"]
         soglia = SOGLIA_FISSA_EUR + SOGLIA_QUOTA_VALORE * v
-        if not _l(lt.get("campagne")) and effetto <= 0:
+        if not come_lista(lt.get("campagne")) and effetto <= 0:
             continue   # nessuna informazione: si resta alla sonda
         cpi = costo / effetto if effetto > 0 else float("inf")
         n = st["contatti"].get(t, c["contatti"])
@@ -111,7 +111,7 @@ def _misura(obs: dict, st: dict, tick: int, tipi: set, ctx: dict) -> None:
 
 def _decidi(obs: dict, ctx: dict, budget: float) -> list[dict]:
     tick = int(numero(obs.get("tick")))
-    tipi_l = [t for t in _l(_lim(obs, ctx, "tipi_candidato", [])) if isinstance(t, str)]
+    tipi_l = [t for t in come_lista(_lim(obs, ctx, "tipi_candidato", [])) if isinstance(t, str)]
     tipi = set(tipi_l)
     st = _stato(ctx)
     if not tipi:
@@ -120,8 +120,8 @@ def _decidi(obs: dict, ctx: dict, budget: float) -> list[dict]:
     st["inviate"][str(tick)] = []
     for k in [k for k in st["inviate"] if int(k) < tick - 3]:
         del st["inviate"][k]
-    cer = _d(obs.get("cer"))
-    livello = _d(ctx.get("semaforo")).get("livello")
+    cer = come_dict(obs.get("cer"))
+    livello = come_dict(ctx.get("semaforo")).get("livello")
     if (tick < 1 or st["spento_tutto"] or numero(cer.get("missed_ticks")) > 0
             or livello in ("giallo", "arancione", "rosso")):
         return []
@@ -134,15 +134,15 @@ def _decidi(obs: dict, ctx: dict, budget: float) -> list[dict]:
     cfg = ctx.get("cfg")
     quota = getattr(cfg, "CAMPAGNE_QUOTA_SPENDIBILE", 0.10)
     spesa_max = max(0.0, numero(budget)) * quota
-    piano_b = [x for x in _l(_d(ctx.get("segnali")).get("piano_b")) if isinstance(x, str)]
+    piano_b = [x for x in come_lista(come_dict(ctx.get("segnali")).get("piano_b")) if isinstance(x, str)]
     if "prudenza" in piano_b:
         spesa_max *= PRUDENZA_PIANO_B
 
     # tipi in ordine di valore: liberi visibili del tipo × valore in avanti tipico
     vctx = {"match_start": ctx.get("match_start"), "tick_start": obs.get("tick_start")}
     liberi: dict = {}
-    for c in _l(_d(obs.get("market")).get("candidates")):
-        c = _d(c)
+    for c in come_lista(come_dict(obs.get("market")).get("candidates")):
+        c = come_dict(c)
         if c.get("type") in tipi and not c.get("cer_attuale"):
             liberi[c["type"]] = liberi.get(c["type"], 0) + 1
     v_tipo = {t: valore.tipico(t, vctx, obs.get("tick_start"))["incentivo_eur"] for t in tipi_l}
