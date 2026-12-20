@@ -164,12 +164,26 @@ const N=(s,t)=>s.addNotes(t);
 }
 {
  const s=content("","Come usiamo Gemini nel codice con Google ADK");
- righe(s,[
- ["Google ADK + Gen AI SDK","Istruzioni, schema di risposta e ragionamento sono definiti nell'agente ADK; lo stratega chiama Gemini con risposte JSON vincolate."],
- ["Python prepara le opzioni","Il codice calcola 4 piani già validi (Equilibrio, Presa, Difesa, Prudente): premi, offerte e cassa rispettano i vincoli."],
- ["Quando chiamiamo Gemini","Al primo turno, ogni 3 turni, negli ultimi 2 e se succede qualcosa: uscite, cassa vicina al fido, rivale che cambia listino, nuovi eventi meteo."],
- ["Negli altri turni","Riusiamo l'ultima scelta. Python valida e invia; se il modello non risponde in tempo, vale il piano calcolato."]
- ]);
+ const box=[["Osservazione","stato arena, rivali, meteo",C.background2],["Python","4 piani validi + cassa",C.background2],
+  ["Gemini","schema ADK, JSON vincolato",C.accent1],["Validazione","vincoli, poi invio",C.background2]];
+ box.forEach(([k,d,f],i)=>{
+  const x=M+i*2.25,dark=f===C.accent1;
+  card(s,x,1.35,1.95,.85,k,f);
+  write(s,k,x+.12,1.43,1.75,.3,13,true,dark?C.background1:C.text1);
+  write(s,d,x+.12,1.75,1.75,.4,10,false,dark?C.background1:C.text2);
+  if(i<3) s.addShape(pres.shapes.LINE,{x:x+1.98,y:1.78,w:.24,h:0,line:{color:HEX.dk2,width:1.25,endArrowType:"triangle"}});
+ });
+ write(s,"Chiamata al 1° turno, ogni 3 turni, negli ultimi 2 o su evento (uscite, cassa vicina al fido, listino rivale, meteo). Altrimenti riuso dell'ultima scelta; senza risposta in tempo vale il piano calcolato.",M,2.32,8.8,.5,11,false,C.text2);
+ const rows=[["","Modello","Chiamate","Latenza","Token in / out"],
+  ["Manche 1","3.5 Flash Lite","20","0,7–1,5 s","~20–25k / 2–5k"],
+  ["Manche 2","3.5 Flash Lite, ragion. high","25","2,8–4,9 s","~80–90k / 30–50k"],
+  ["Finale","Gemini 4 Helium, Helium (riserva Flash Lite)","—","1–3,5 s","~1,1k / ~100 + ragion."]];
+ rows.forEach((r,i)=>{
+  const y=2.95+i*.38;
+  if(i===0) s.addShape(pres.shapes.RECTANGLE,{x:M,y,w:8.8,h:.36,fill:{color:HEX.dk1},line:{transparency:100}});
+  r.forEach((v,j)=>txt(s,v,{x:[.7,1.75,5.0,6.05,7.25][j],y,w:[1,3.2,1,1.15,2.1][j],h:.36,fontSize:10.5,bold:!i||!j,valign:"middle",color:!i?C.background1:C.text1}));
+ });
+ write(s,"Token stimati dalla lunghezza dei prompt (per chiamata, finale per turno). Zero errori e zero ripieghi in entrambe le manche.",M,4.55,8.8,.3,10,false,C.text2);
  N(s,"LLM per il giudizio sul contesto, codice per i numeri. Il testo dell'arena è trattato come dato.");
 }
 // Mantieni la palette del file originale anche fuori dall'ambiente di creazione.
