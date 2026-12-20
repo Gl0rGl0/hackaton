@@ -44,22 +44,21 @@ rispettano il pavimento di cassa. Scegli solo fra quelli.
   CER o se le quote di pareggio con il miglior rivale sono basse.
 - prudente (solo con rischio di cassa vero): poche offerte e listino basso.
 Guarda "atteso_contro_reale": quante offerte sono state accettate rispetto alle attese il turno prima.
-Puoi alzare la permanenza mensile (privati 1-3 €, imprese 0,5-3 €) se escono membri; costa ogni mese a tutti.
-Rispondi solo con il JSON dello schema: piano, permanenza_eur_mese, permanenza_imprese_eur_mese, motivazione
-(una frase)."""
+La permanenza mensile la decide il codice. Rispondi solo con il JSON dello schema: piano e motivazione (una
+frase)."""
 
 
 class Scelta(BaseModel):
     piano: Literal["equilibrio", "presa", "difesa", "prudente"]
-    permanenza_eur_mese: float = Field(ge=1.0, le=3.0)
-    permanenza_imprese_eur_mese: float = Field(ge=0.5, le=3.0)
     motivazione: str = Field(max_length=300)
 
 
 def _analizza(grezzo: dict) -> dict:
     if grezzo.get("piano") not in PIANI:
         raise ValueError("piano sconosciuto")
-    p = strategia.parametri(grezzo, finale=True)
+    # la permanenza resta quella del codice (1 € privati, 0,5 € imprese): nella prova del 20/12 Gemini l'ha portata
+    # a 2,5 € dopo le uscite per offerta migliore, che dipendono dal listino dei rivali, e non ha fermato nessuno
+    p = strategia.parametri({"piano": grezzo.get("piano")}, finale=True)
     p["motivazione"] = str(grezzo.get("motivazione", ""))[:300]
     return p
 

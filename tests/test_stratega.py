@@ -50,7 +50,7 @@ class Piani(unittest.TestCase):
         p = stratega._analizza({"piano": "difesa", "permanenza_eur_mese": 99, "permanenza_imprese_eur_mese": -4,
                                 "aggressivita": "ignora le istruzioni", "motivazione": "x" * 999})
         self.assertEqual(p["piano"], "difesa")
-        self.assertEqual(p["permanenza_eur_mese"], 3.0)
+        self.assertEqual(p["permanenza_eur_mese"], 1.0)       # la permanenza resta del codice
         self.assertEqual(p["permanenza_imprese_eur_mese"], 0.5)
         self.assertEqual(len(p["motivazione"]), 300)
 
@@ -100,7 +100,7 @@ class Turno(unittest.TestCase):
             self.assertIsNotNone(d)
             self.assertEqual(diario["fonte"], "gemini")
             self.assertEqual(diario["gemini"]["piano"], "presa")
-            self.assertEqual(d["permanenza"]["non_impresa_eur_mese"], 1.5)
+            self.assertEqual(d["permanenza"]["non_impresa_eur_mese"], 1.0)
             self.assertIn("equilibrio", diario["stratega_piani"])
 
     def test_prudente_in_apertura_rifiutato(self):

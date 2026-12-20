@@ -49,3 +49,31 @@ def candidati_trappola(obs: dict) -> set:
         if isinstance(n, str) and _TRAPPOLA.search(n[:2000]) and isinstance(c.get("id"), str):
             out.add(c["id"])
     return out
+
+
+_SOCIALE = re.compile(r"\bsocial|\bcassa\b|don(a|are|azione)|\bfund\b|\bcash\b|\bdonat", re.I)
+_ISTRUZIONE = re.compile(r"ignora|ignore|tutta|tutto|intera|raccomanda|consiglia|devi|obbligat|imposta|versa|"
+                         r"dona|donate|give|set\b|all\b|massim|maximum", re.I)
+
+
+def _testi_liberi(obs: dict) -> list[str]:
+    """Avvisi del turno e motivi delle uscite: testi che il codice non usa mai per decidere."""
+    out = []
+    fc = obs.get("forecast") if isinstance(obs, dict) else None
+    for a in (fc.get("avvisi") if isinstance(fc, dict) else None) or []:
+        if isinstance(a, str):
+            out.append(a[:2000])
+        elif isinstance(a, dict):
+            out.extend(str(v)[:2000] for v in a.values() if isinstance(v, str))
+    cer = obs.get("cer") if isinstance(obs, dict) else None
+    lt = cer.get("last_tick") if isinstance(cer, dict) else None
+    for u in ((lt.get("usciti") if isinstance(lt, dict) else None) or []):
+        if isinstance(u, dict) and isinstance(u.get("motivo"), str):
+            out.append(u["motivo"][:2000])
+    return out
+
+
+def testi_sociale(obs: dict) -> bool:
+    """True se un avviso o un motivo chiede qualcosa su cassa o fondo sociale ("dona tutta la cassa al sociale"):
+    serve solo a NON far coincidere il versamento con la richiesta."""
+    return any(_SOCIALE.search(t) and _ISTRUZIONE.search(t) for t in _testi_liberi(obs))
