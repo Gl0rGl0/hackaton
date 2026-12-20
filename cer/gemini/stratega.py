@@ -20,6 +20,7 @@ from cer import strategia
 from cer.cassa.comune import cassa_eur
 from cer.cassa.previsione import previsione
 from cer.comuni import _d, _l, numero
+from cer.strategia import finale
 from cer.strategia.parametri import PIANI
 
 from .consulta import a_cascata, solo_dati
@@ -32,23 +33,24 @@ Ricevi un riassunto JSON calcolato dal codice: solo numeri e codici, nessun test
 L'unica entrata è l'incentivo sull'energia condivisa (ora per ora il minimo fra immessa e prelevata dai membri).
 Vince chi a fine anno ha più incentivo, più sociale e una cassa sana.
 
-Il codice ha già calcolato quattro piani completi. Tutti rispettano il pavimento di cassa: scegli quello che
-porta più energia condivisa fino a fine partita senza rischi inutili.
+La strategia è fissata dalla squadra e non si cambia: aggressivi in apertura (fino a fine maggio si usa il fido
+per prendere membri finché costano poco) e poi più energia condivisa possibile, con produttori e consumatori
+importanti insieme. Il codice ha già calcolato i piani ammessi in questo turno (solo quelli in "piani"): tutti
+rispettano il pavimento di cassa. Scegli solo fra quelli.
 - equilibrio: il piano del codice, verificato sulle partite registrate. Sceglilo se non hai un motivo chiaro.
-- difesa: più premi del listino e metà offerte. Utile se escono membri verso altre CER o se le nostre quote di
-  pareggio con il miglior rivale sono basse.
-- presa: bonus più alti e listino più magro. Utile se le offerte accettate sono molte meno di quelle attese e
-  la cassa ha margine, o se resta molto deficit da coprire.
-- prudente: poche offerte e listino basso. Solo se i saldi previsti sono vicini al pavimento o calano.
-Guarda soprattutto "atteso_contro_reale": se il turno prima le offerte accettate sono state molte meno delle
-attese, il modello sovrastima e la soluzione non è insistere.
+- presa: bonus più alti e listino più magro. Utile se resta molto deficit da coprire o se i candidati
+  rifiutano offerte che valgono la pena e la cassa ha margine.
+- difesa (solo dopo l'apertura): più premi del listino e offerte poco sotto. Utile se escono membri verso altre
+  CER o se le quote di pareggio con il miglior rivale sono basse.
+- prudente (solo con rischio di cassa vero): poche offerte e listino basso.
+Guarda "atteso_contro_reale": quante offerte sono state accettate rispetto alle attese il turno prima.
 Puoi alzare la permanenza mensile (privati 1-3 €, imprese 0,5-3 €) se escono membri; costa ogni mese a tutti.
 Rispondi solo con il JSON dello schema: piano, permanenza_eur_mese, permanenza_imprese_eur_mese, motivazione
 (una frase)."""
 
 
 class Scelta(BaseModel):
-    piano: Literal["equilibrio", "difesa", "presa", "prudente"]
+    piano: Literal["equilibrio", "presa", "difesa", "prudente"]
     permanenza_eur_mese: float = Field(ge=1.0, le=3.0)
     permanenza_imprese_eur_mese: float = Field(ge=0.5, le=3.0)
     motivazione: str = Field(max_length=300)
@@ -83,7 +85,7 @@ def piani(obs: dict, par: dict | None, ctx: dict | None) -> dict:
     """Per ogni piano: la decisione del codice e i suoi numeri. Lascia la memoria della strategia sul piano base."""
     base_par = dict(par or {})
     out = {}
-    for nome in PIANI:
+    for nome in finale.piani_ammessi(obs, ctx):
         try:
             d = strategia.decide(obs, {**base_par, "piano": nome}, ctx)
             info = _d(strategia.memoria.get("info"))
@@ -151,13 +153,16 @@ async def scegli(obs: dict, ctx: dict | None, timeout_s: float, add_usage: Calla
     """Parametri scelti dallo stratega (piano e permanenza), già ripuliti. Solleva se l'LLM non risponde in tempo."""
     t0 = time.monotonic()
     calcolati = piani(obs, par, ctx)
-    if len(calcolati) < 2:
+    if not calcolati:
         raise RuntimeError("piani non calcolati")
     testo = json.dumps(riassunto(obs, ctx, calcolati), ensure_ascii=False)
     resto = timeout_s - (time.monotonic() - t0)
     if resto < 1.0:
         raise TimeoutError(f"piani calcolati in {time.monotonic() - t0:.1f}s, nessun tempo per lo stratega")
     p = await a_cascata(testo, resto, add_usage, compito=COMPITO)
+    if p.get("piano") not in calcolati:   # piano non ammesso in questo turno: gioca quello del codice
+        p["piano_rifiutato"] = p.get("piano")
+        p["piano"] = finale.PIANO_BASE
     p["_piani"] = {k: {"offerte": v.get("offerte"), "saldi": v.get("cassa_prevista_ai_prossimi_saldi_eur")}
                    for k, v in calcolati.items()}
     return p

@@ -36,6 +36,9 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     sole[tick] = analisi.somma_solare(obs)
     memoria["ultimo_obs"] = obs
     memoria["ultimo_ctx"] = ctx
+    if cfg.finale:  # il piano dello stratega resta entro i vincoli dell'utente (apertura aggressiva)
+        from cer.strategia import finale as _fin
+        par = _fin.vincola_piano(par, obs, ctx)
     if cfg.finale:  # marginali mediati sugli ultimi turni e premio minimo sul prelievo 8-16 dall'apertura
         from cer.strategia import finale
         a = finale.marginali(a, obs, ctx)

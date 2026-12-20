@@ -23,7 +23,7 @@ from cer import config
 from cer.cassa import fido
 from cer.cassa.comune import cassa_eur, ultimo_turno
 from cer.cassa.previsione import previsione
-from cer.comuni import FASCE, _d, data, limite, numero
+from cer.comuni import FASCE, _d, _l, data, limite, numero
 from cer.listino import base as listino_base
 from cer.mercato import (FRAZIONE_IMMESSA, GESTIONE_PER_MEMBRO, PR_FOTOVOLTAICO, PROFILO_CONSUMO, candidati_puliti,
                          costo_listino, listini_concorrenti, profili_tipo, solare_fasce, valore_listino)
@@ -49,11 +49,50 @@ QUOTA_PAREGGIO = 0.85      # il pareggio spende fino all'85% dell'incentivo atte
 # la spesa. Senza LLM gioca "equilibrio" (i valori sopra, verificati sui replay). Lo stratega ne sceglie uno.
 PIANI = {
     "equilibrio": {"budget": 1.0, "pareggio": QUOTA_PAREGGIO, "bonus_margine": BONUS_SU_MARGINE_MAX},
-    "difesa": {"budget": 0.5, "pareggio": 0.95, "bonus_margine": BONUS_SU_MARGINE_MAX},     # più listino, meno offerte
+    "difesa": {"budget": 0.75, "pareggio": 0.95, "bonus_margine": BONUS_SU_MARGINE_MAX},    # più listino, offerte poco sotto
     "presa": {"budget": 1.0, "pareggio": 0.75, "bonus_margine": 0.8},                     # più bonus, listino più magro
     "prudente": {"budget": 0.4, "pareggio": 0.70, "bonus_margine": 0.3},                  # cassa prima di tutto
 }
 PIANO_BASE = "equilibrio"
+# Vincoli dell'utente (20/12): in apertura aggressivi come in manche 1, poi produttori e consumatori insieme.
+# Lo stratega non può tradirli: il codice li applica a ogni decisione, qualunque piano arrivi.
+PIANI_APERTURA = ("equilibrio", "presa")             # fino a FRENO_DOPO (fido in uso): mai offerte ridotte
+PIANI_DOPO = ("equilibrio", "presa", "difesa")        # prudente solo con rischio di cassa vero
+RISCHIO_MARGINE_EUR = 1000.0                          # cassa prevista ai saldi a meno di 1.000 € dal pavimento
+
+
+def rischio_cassa(obs, ctx) -> bool:
+    """Freno attivo, cassa di oggi o cassa base prevista ai prossimi saldi (ultimo calcolo) vicina al pavimento."""
+    try:
+        if fido.freno(obs, ctx):
+            return True
+        oggi = data(_d(obs).get("tick_start"))
+        if cassa_eur(obs) - fido.pavimento(ctx, oggi) < RISCHIO_MARGINE_EUR:
+            return True
+        m = _memoria(ctx).get("margine_saldi") or {}
+        tick = int(numero(_d(obs).get("tick")))
+        ultimi = [m[t] for t in sorted(m) if t <= tick][-1:]
+        return bool(ultimi and ultimi[0] < RISCHIO_MARGINE_EUR)
+    except Exception:  # noqa: BLE001
+        log.exception("finale: rischio di cassa non calcolato")
+        return False
+
+
+def piani_ammessi(obs, ctx) -> tuple[str, ...]:
+    oggi = data(_d(obs).get("tick_start"))
+    if not fido.dopo_freno(ctx, oggi):
+        return PIANI_APERTURA
+    return PIANI_DOPO + (("prudente",) if rischio_cassa(obs, ctx) else ())
+
+
+def vincola_piano(par: dict, obs, ctx) -> dict:
+    """Riporta a "equilibrio" un piano non ammesso in questo turno (anche se riusato da un turno prima)."""
+    nome = par.get("piano")
+    if nome in piani_ammessi(obs, ctx):
+        return par
+    if nome not in (None, PIANO_BASE):
+        log.info("finale: piano %s non ammesso al turno %s, gioco %s", nome, _d(obs).get("tick"), PIANO_BASE)
+    return {**par, "piano": PIANO_BASE}
 
 
 def piano(par) -> dict:
@@ -266,6 +305,13 @@ def budget_finale(obs, a, par, membri, listino, soc, perm_costo, ctx) -> float:
     premi_giorno = costo_listino(listino, membri) / max(a.giorni, 1.0)
     m = fido.margini(obs, ctx, premi_giorno, soc)
     f = piano(par)["budget"]   # un piano può solo spendere meno di quanto regge la cassa
+    try:   # margine della cassa base prevista sul pavimento, per rischio_cassa del turno dopo
+        marg = [numero(_d(x).get("base"), -1e9, 1e9) - fido.pavimento(ctx, data(_d(x).get("data")))
+                for x in _l(m.get("saldi"))]
+        if marg and isinstance(_d(ctx).get("stato"), dict):
+            _memoria(ctx).setdefault("margine_saldi", {})[int(numero(obs.get("tick")))] = round(min(marg), 2)
+    except Exception:  # noqa: BLE001
+        log.exception("finale: margine dei saldi non salvato")
     s.update({"budget_atteso": m["atteso"] * f, "budget_peggiore": m["peggiore"] * f, "freno": m["freno"],
               "saldi": m["saldi"], "sociale": soc})
     return m["atteso"] * f

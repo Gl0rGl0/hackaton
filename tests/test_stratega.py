@@ -37,14 +37,12 @@ class Piani(unittest.TestCase):
             ctx = contesto.prepara(obs, ms, FINALE)
             strategia.decide(obs, None, ctx)
             calcolati = stratega.piani(obs, None, ctx)
-            self.assertEqual(set(calcolati), {"equilibrio", "difesa", "presa", "prudente"})
+            # turni d'apertura (febbraio): solo equilibrio e presa, mai prudente né difesa
+            self.assertEqual(set(calcolati), {"equilibrio", "presa"})
             # la memoria della strategia torna sul piano di partenza
             self.assertEqual(strategia.memoria["info"]["parametri"]["piano"], "equilibrio")
             testo = json.dumps(stratega.riassunto(obs, ctx, calcolati), ensure_ascii=False)
             self.assertRegex(testo, TESTO_OK)   # nessun testo libero arriva al modello
-        # il budget di "prudente" non supera quello di "equilibrio"
-        self.assertLessEqual(calcolati["prudente"]["bonus_nominali_eur"] or 0,
-                             (calcolati["equilibrio"]["bonus_nominali_eur"] or 0) + 1e-6)
 
     def test_schema_chiuso(self):
         with self.assertRaises(ValueError):
@@ -55,6 +53,22 @@ class Piani(unittest.TestCase):
         self.assertEqual(p["permanenza_eur_mese"], 3.0)
         self.assertEqual(p["permanenza_imprese_eur_mese"], 0.5)
         self.assertEqual(len(p["motivazione"]), 300)
+
+
+class Vincoli(unittest.TestCase):
+    def test_piani_per_data_e_rischio(self):
+        from cer.strategia import finale
+        ctx = {"cfg": FINALE, "stato": {}}
+        inverno = {"tick": 3, "tick_start": "2027-03-01", "cer": {"cash_cents": -300_000}, "limits": {"fido_eur": 7500}}
+        self.assertEqual(finale.piani_ammessi(inverno, ctx), ("equilibrio", "presa"))
+        estate = {"tick": 12, "tick_start": "2027-07-01", "cer": {"cash_cents": 500_000}, "limits": {"fido_eur": 7500}}
+        self.assertNotIn("prudente", finale.piani_ammessi(estate, ctx))
+        povero = {**estate, "cer": {"cash_cents": 50_000}}
+        self.assertIn("prudente", finale.piani_ammessi(povero, ctx))
+        # un piano riusato o falsato fuori dai vincoli torna equilibrio
+        self.assertEqual(finale.vincola_piano({"piano": "prudente"}, inverno, ctx)["piano"], "equilibrio")
+        self.assertEqual(finale.vincola_piano({"piano": "difesa"}, inverno, ctx)["piano"], "equilibrio")
+        self.assertEqual(finale.vincola_piano({"piano": "presa"}, inverno, ctx)["piano"], "presa")
 
 
 class Turno(unittest.TestCase):
@@ -80,14 +94,23 @@ class Turno(unittest.TestCase):
     def test_piano_scelto(self):
         async def finto(testo, timeout_s, add_usage=None, compito=None):
             self.assertIs(compito, stratega.COMPITO)
-            return compito.analizza({"piano": "prudente", "permanenza_eur_mese": 1.5,
+            return compito.analizza({"piano": "presa", "permanenza_eur_mese": 1.5,
                                      "permanenza_imprese_eur_mese": 0.5, "motivazione": "prova"})
         for d, diario in self._gioca(finto):
             self.assertIsNotNone(d)
             self.assertEqual(diario["fonte"], "gemini")
-            self.assertEqual(diario["gemini"]["piano"], "prudente")
+            self.assertEqual(diario["gemini"]["piano"], "presa")
             self.assertEqual(d["permanenza"]["non_impresa_eur_mese"], 1.5)
             self.assertIn("equilibrio", diario["stratega_piani"])
+
+    def test_prudente_in_apertura_rifiutato(self):
+        async def finto(testo, timeout_s, add_usage=None, compito=None):
+            return compito.analizza({"piano": "prudente", "permanenza_eur_mese": 1.0,
+                                     "permanenza_imprese_eur_mese": 0.5, "motivazione": "prova"})
+        for d, diario in self._gioca(finto):
+            self.assertEqual(diario["gemini"]["piano"], "equilibrio")
+            self.assertEqual(diario["gemini"]["piano_rifiutato"], "prudente")
+            self.assertEqual(diario["info"]["parametri"]["piano"], "equilibrio")
 
     def test_llm_caduto(self):
         async def rotto(*a, **k):
