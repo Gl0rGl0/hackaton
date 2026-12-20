@@ -83,7 +83,7 @@ class CatenaDiRipiego(unittest.TestCase):
         """Gemini restituisce una decisione su cui valida solleva: si scende alla strategia senza Gemini."""
         vera = sicurezza.valida
 
-        async def strano(obs, base, diario):
+        async def strano(obs, base, diario, ctx=None):
             diario["gemini"] = {"aggressivita": 0.5}
             return {"marcatore": True}
 

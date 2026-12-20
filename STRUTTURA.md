@@ -137,10 +137,11 @@ vengono ignorati (`STRATEGIA=manche1` = la manche 1 pura; vuoto = interruttori c
 | --- | --- | --- |
 | Cassa e fido | `cer/cassa/fido.py` | Pavimento della cassa prevista per data (−4.000 € a fine marzo, −2.000 € aprile, −1.000 € maggio, poi 0), scenario peggiore −5.500 €, freno unico (−5.000 €, o sotto zero dopo maggio) |
 | Listino | `finale.marginali`, `listino/pareggio.py`, `finale.rientro` | Marginali mediati su 3 turni e prelievo 8-16 minimo dall'apertura; pareggio del miglior rivale (80% del segmento a 1,05× / 1,2×); rientro sulla cassa prevista che taglia prima l'immissione nelle ore sature |
-| Offerte | `finale.offerte_finale` | Veto sotto 1,2× il listino d'origine, accettazione misurata, bonus a livelli (290/150/20 €), conto atteso e peggiore |
+| Offerte | `finale.offerte_finale`, `cer/campana.py` | Valore in avanti di ogni candidato sulla campana oraria fino a fine partita, greedy sul guadagno marginale (zaino della manche 1 se manca la campana), veto sotto 1,2× il listino d'origine, accettazione misurata, bonus a livelli (290/150/20 €), conto atteso e peggiore |
+| Piani | `finale.PIANI` | equilibrio (default del codice), difesa, presa, prudente: cambiano solo budget delle offerte, quota del pareggio e bonus sul margine; pavimento, freno e rientro restano |
 | Sociale | `finale.sociale_finale` | 12% puntuale, minimo con cassa sotto zero, rabbocco all'ultimo turno |
 | Validazione | `sicurezza/validazione.py` | Permanenza dal limite di match_start (max 3 €), budget del fido, anti-coincidenza con le note e nessuna leva al massimo |
-| LLM | `gemini/consulta.a_cascata`, `gemini/gara.ripiego` | Gara fra modelli → modelli più veloci al livello base → codice, tutto nel tempo del turno |
+| LLM | `gemini/stratega.py`, `gemini/consulta.a_cascata`, `gemini/gara.ripiego` | Lo stratega vede i quattro piani calcolati (solo numeri: offerte, kWh in avanti, quote di pareggio, cassa ai prossimi saldi, atteso contro reale del turno prima) e sceglie piano e permanenza con uno schema chiuso. Gara fra modelli → modelli più veloci → codice ("equilibrio" o l'ultima scelta), tutto nel tempo del turno |
 
 Verifica: `tests/test_finale.py`, `tests/test_regressione.py` (configurazione "finale"), ciclo chiuso con
 `libro_cassa.ciclo_chiuso(cartella, config.Config(STRATEGIA="finale"))`.

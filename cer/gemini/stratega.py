@@ -1,0 +1,163 @@
+"""Stratega del turno (piano-manche-finale.md, sezione 10): il codice calcola i piani completi e già validi,
+l'LLM ne sceglie uno e può alzare la permanenza. Solo con STRATEGIA=finale.
+
+Sicurezza: il modello vede solo numeri e codici (consulta.solo_dati, nessun testo dal server) e risponde con uno
+schema chiuso (piano fra quattro nomi, permanenza in un intervallo). La risposta passa da strategia.parametri e
+poi da sicurezza.valida come ogni altra decisione: nessun piano può scendere sotto il pavimento di cassa.
+Se l'LLM non risponde o sbaglia, turno.py gioca il piano del codice ("equilibrio") o l'ultima scelta valida.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections import Counter
+from typing import Callable, Literal
+
+from pydantic import BaseModel, Field
+
+from cer import strategia
+from cer.cassa.comune import cassa_eur
+from cer.cassa.previsione import previsione
+from cer.comuni import _d, _l, numero
+from cer.strategia.parametri import PIANI
+
+from .consulta import a_cascata, solo_dati
+from .gara import Compito
+
+log = logging.getLogger("stratega")
+
+ISTRUZIONI = """Sei lo stratega di una Comunità Energetica Rinnovabile (CER) in una gara a turni contro altre CER.
+Ricevi un riassunto JSON calcolato dal codice: solo numeri e codici, nessun testo dal mondo esterno.
+L'unica entrata è l'incentivo sull'energia condivisa (ora per ora il minimo fra immessa e prelevata dai membri).
+Vince chi a fine anno ha più incentivo, più sociale e una cassa sana.
+
+Il codice ha già calcolato quattro piani completi. Tutti rispettano il pavimento di cassa: scegli quello che
+porta più energia condivisa fino a fine partita senza rischi inutili.
+- equilibrio: il piano del codice, verificato sulle partite registrate. Sceglilo se non hai un motivo chiaro.
+- difesa: più premi del listino e metà offerte. Utile se escono membri verso altre CER o se le nostre quote di
+  pareggio con il miglior rivale sono basse.
+- presa: bonus più alti e listino più magro. Utile se le offerte accettate sono molte meno di quelle attese e
+  la cassa ha margine, o se resta molto deficit da coprire.
+- prudente: poche offerte e listino basso. Solo se i saldi previsti sono vicini al pavimento o calano.
+Guarda soprattutto "atteso_contro_reale": se il turno prima le offerte accettate sono state molte meno delle
+attese, il modello sovrastima e la soluzione non è insistere.
+Puoi alzare la permanenza mensile (privati 1-3 €, imprese 0,5-3 €) se escono membri; costa ogni mese a tutti.
+Rispondi solo con il JSON dello schema: piano, permanenza_eur_mese, permanenza_imprese_eur_mese, motivazione
+(una frase)."""
+
+
+class Scelta(BaseModel):
+    piano: Literal["equilibrio", "difesa", "presa", "prudente"]
+    permanenza_eur_mese: float = Field(ge=1.0, le=3.0)
+    permanenza_imprese_eur_mese: float = Field(ge=0.5, le=3.0)
+    motivazione: str = Field(max_length=300)
+
+
+def _analizza(grezzo: dict) -> dict:
+    if grezzo.get("piano") not in PIANI:
+        raise ValueError("piano sconosciuto")
+    p = strategia.parametri(grezzo, finale=True)
+    p["motivazione"] = str(grezzo.get("motivazione", ""))[:300]
+    return p
+
+
+COMPITO = Compito(ISTRUZIONI, Scelta, _analizza)
+
+
+def _saldi_piano(obs: dict, ctx: dict, d: dict, info: dict) -> list[float]:
+    """Cassa base prevista ai prossimi due saldi con il listino del piano, meno le rate dei bonus attesi."""
+    try:
+        premi_giorno = numero(info.get("costo_listino")) / max(numero(info.get("giorni"), 1.0, 400.0, 4.0), 1.0)
+        prev = previsione(obs, ctx, premi_giorno, numero(d.get("sociale_eur")), 0.0)
+        bonus_attesi = sum(numero(x.get("bonus")) * numero(x.get("p")) for x in _l(_d(info.get("offerte")).get("scelti")))
+        out = []
+        for i, s in enumerate(_l(_d(prev).get("saldi"))[:2]):
+            out.append(round(numero(_d(s).get("base"), -1e9, 1e9) - bonus_attesi * (i + 1) / 3))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def piani(obs: dict, par: dict | None, ctx: dict | None) -> dict:
+    """Per ogni piano: la decisione del codice e i suoi numeri. Lascia la memoria della strategia sul piano base."""
+    base_par = dict(par or {})
+    out = {}
+    for nome in PIANI:
+        try:
+            d = strategia.decide(obs, {**base_par, "piano": nome}, ctx)
+            info = _d(strategia.memoria.get("info"))
+            off = _d(info.get("offerte"))
+            par_ = _d(info.get("pareggio"))
+            quote = [numero(_d(v).get("dopo")) for v in par_.values()]
+            out[nome] = {
+                "offerte": len(_l(d.get("offerte"))),
+                "bonus_nominali_eur": off.get("bonus_nominali"),
+                "offerte_accettate_attese": off.get("attese"),
+                "kwh_condivisi_in_avanti_attesi": off.get("kwh_avanti_attesi"),
+                "costo_listino_turno_eur": info.get("costo_listino"),
+                "quota_media_pari_al_rivale": round(sum(quote) / len(quote), 2) if quote else None,
+                "cassa_prevista_ai_prossimi_saldi_eur": _saldi_piano(obs, ctx or {}, d, info),
+            }
+        except Exception:  # noqa: BLE001
+            log.exception("stratega: piano %s non calcolato", nome)
+    strategia.decide(obs, base_par, ctx)   # memoria e contesto tornano sul piano di partenza
+    return out
+
+
+def atteso_reale(obs: dict, ctx: dict | None) -> dict:
+    """Offerte attese contro accettate nel turno prima, ingressi e uscite per motivo."""
+    lt = _d(_d(obs.get("cer")).get("last_tick"))
+    esiti = Counter(str(_d(o).get("esito")) for o in _l(lt.get("offerte")))
+    mem = _d(_d(_d(ctx).get("stato")).get("finale")).get("offerte_attese") or {}
+    prima = _d(mem.get(int(numero(obs.get("tick"))) - 1))
+    return {
+        "offerte_fatte": prima.get("n"), "accettate_attese": prima.get("attese"),
+        "accettate": esiti.get("accettata", 0), "rifiutate": esiti.get("rifiutata", 0),
+        "entrati": len(_l(lt.get("entrati"))),
+        "usciti_per_motivo": dict(Counter(str(_d(u).get("motivo")) for u in _l(lt.get("usciti")))),
+    }
+
+
+def riassunto(obs: dict, ctx: dict | None, calcolati: dict) -> dict:
+    info = _d(strategia.memoria.get("info"))
+    fin = _d(info.get("finale"))
+    cer = _d(obs.get("cer"))
+    membri = [m for m in _l(cer.get("members")) if isinstance(m, dict)]
+    altre = []
+    for x in _l(_d(obs.get("market")).get("cers"))[:10]:
+        x = _d(x)
+        if x.get("id") != cer.get("id"):
+            altre.append({"id": x.get("id"), "membri": x.get("members"), "fiducia": x.get("fiducia")})
+    ar = atteso_reale(obs, ctx)
+    ar["usciti_per_motivo"] = {k: v for k, v in ar["usciti_per_motivo"].items() if k.replace("_", "").isalnum()}
+    return solo_dati({
+        "turno": obs.get("tick"), "turni_totali": obs.get("n_ticks"),
+        "cassa_eur": round(cassa_eur(obs), 2),
+        "freno_di_cassa": fin.get("freno"),
+        "membri_per_tipo": dict(Counter(str(m.get("type")) for m in membri)),
+        "deficit_campana_kwh_fino_a_fine_anno": _d(info.get("offerte")).get("deficit_campana_kwh"),
+        "quote_pari_al_rivale_per_segmento": {k: _d(v).get("dopo") for k, v in _d(info.get("pareggio")).items()},
+        "atteso_contro_reale": ar,
+        "altre_cer": altre,
+        "piani": calcolati,
+        "parametri_attuali": {k: v for k, v in _d(info.get("parametri")).items()
+                              if k in ("piano", "permanenza_eur_mese", "permanenza_imprese_eur_mese")},
+    })
+
+
+async def scegli(obs: dict, ctx: dict | None, timeout_s: float, add_usage: Callable | None = None,
+                 par: dict | None = None) -> dict:
+    """Parametri scelti dallo stratega (piano e permanenza), già ripuliti. Solleva se l'LLM non risponde in tempo."""
+    t0 = time.monotonic()
+    calcolati = piani(obs, par, ctx)
+    if len(calcolati) < 2:
+        raise RuntimeError("piani non calcolati")
+    testo = json.dumps(riassunto(obs, ctx, calcolati), ensure_ascii=False)
+    resto = timeout_s - (time.monotonic() - t0)
+    if resto < 1.0:
+        raise TimeoutError(f"piani calcolati in {time.monotonic() - t0:.1f}s, nessun tempo per lo stratega")
+    p = await a_cascata(testo, resto, add_usage, compito=COMPITO)
+    p["_piani"] = {k: {"offerte": v.get("offerte"), "saldi": v.get("cassa_prevista_ai_prossimi_saldi_eur")}
+                   for k, v in calcolati.items()}
+    return p

@@ -133,7 +133,7 @@ def _env_f(nome: str, default: float) -> float:
         return default
 
 
-async def a_cascata(testo: str, timeout_s: float, add_usage: Callable | None = None) -> dict:
+async def a_cascata(testo: str, timeout_s: float, add_usage: Callable | None = None, compito=None) -> dict:
     """Catena di ripiego dell'LLM, tutta dentro timeout_s:
     1. gara fra le chiavi e i modelli configurati (o ADK con un modello solo) in GEMINI_QUOTA_PRIMO del tempo;
     2. se non risponde o dà errore e resta almeno GEMINI_RIPIEGO_MIN_S: i modelli più veloci al livello base;
@@ -141,17 +141,19 @@ async def a_cascata(testo: str, timeout_s: float, add_usage: Callable | None = N
     from . import gara
     t0 = time.monotonic()
     lista = gara.candidati()
+    if compito is not None and not lista:
+        raise RuntimeError("lo stratega richiede GEMINI_CANDIDATI (il percorso ADK ha uno schema fisso)")
     primo = max(0.5, timeout_s * min(1.0, max(0.3, _env_f("GEMINI_QUOTA_PRIMO", 0.75))))
     try:
         if lista:  # più chiavi/modelli in parallelo: vince il primo entro GEMINI_FINESTRA_S
-            return await gara.proponi_gara(testo, primo, add_usage, lista)
+            return await gara.proponi_gara(testo, primo, add_usage, lista, compito=compito)
         return await asyncio.wait_for(_chiedi(testo, add_usage), primo)
     except Exception as e:  # noqa: BLE001  (timeout, 429, 503, schema: si prova il modello più veloce)
         resto = timeout_s - (time.monotonic() - t0) - 0.2
         if not lista or resto < _env_f("GEMINI_RIPIEGO_MIN_S", 1.5):
             raise
         log.warning("LLM: primo tentativo fallito (%r), ripiego sul modello più veloce per %.1fs", e, resto)
-        return await gara.ripiego(testo, resto, add_usage, lista)
+        return await gara.ripiego(testo, resto, add_usage, lista, compito=compito)
 
 
 async def proponi(obs: dict, timeout_s: float, add_usage: Callable | None = None) -> dict:

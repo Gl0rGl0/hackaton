@@ -66,8 +66,10 @@ class Agente:
             residuo = float((self.match_start or {}).get("timeout_s") or 10)
         return residuo * _env_f("GEMINI_FRAZIONE", 0.5) - _env_f("GEMINI_MARGINE_S", 3.0)
 
-    async def con_gemini(self, obs: dict, base: dict, diario: dict) -> dict:
+    async def con_gemini(self, obs: dict, base: dict, diario: dict, ctx: dict | None = None) -> dict:
+        from cer import config
         from cer.gemini import cadenza
+        finale = config.da_contesto(ctx).finale if isinstance(ctx, dict) else False
         motivo = cadenza.motivo_chiamata(obs)
         if motivo is None:  # turno senza chiamata: riuso i parametri dell'ultima risposta di Gemini
             p = cadenza.ultimi_parametri(obs)
@@ -83,8 +85,14 @@ class Agente:
             p = cadenza.ultimi_parametri(obs)
             return strategia.applica_proposta(base, p) if p else base
         try:
-            from cer.gemini.consulta import proponi
-            p = await proponi(obs, tempo, self.client.add_usage if self.client else None)
+            add_usage = self.client.add_usage if self.client else None
+            if finale:  # lo stratega sceglie fra i piani già validi calcolati dal codice
+                from cer.gemini import stratega
+                p = await stratega.scegli(obs, ctx, tempo, add_usage)
+                diario["stratega_piani"] = p.pop("_piani", None)
+            else:
+                from cer.gemini.consulta import proponi
+                p = await proponi(obs, tempo, add_usage)
         except Exception as e:  # noqa: BLE001  (timeout, credenziali, quota, risposta strana)
             log.warning("Gemini non disponibile (%r): resto sulla strategia in codice", e)
             diario["gemini_errore"] = repr(e)[:200]
@@ -140,7 +148,7 @@ class Agente:
         # 1. completa: strategia con contesto, poi Gemini
         if base is not None and self.usa_gemini:
             try:
-                completa = await self.con_gemini(obs, base, diario)
+                completa = await self.con_gemini(obs, base, diario, ctx)
             except Exception as e:  # noqa: BLE001
                 errore("gemini", e)
                 completa = None

@@ -29,6 +29,9 @@ FASI = ("auto", "produttori", "consumatori")
 PARAMETRI_FINALE = {**PARAMETRI_DEFAULT, "permanenza_eur_mese": 1.0, "permanenza_imprese_eur_mese": 0.5}
 # Gemini può alzare la permanenza fino a 3 €, non scendere sotto i valori di partenza
 INTERVALLI_FINALE = {**INTERVALLI, "permanenza_eur_mese": (1.0, 3.0), "permanenza_imprese_eur_mese": (0.5, 3.0)}
+# piani della finale fra cui sceglie lo stratega (cer/strategia/finale.py, PIANI)
+PIANI = ("equilibrio", "difesa", "presa", "prudente")
+PARAMETRI_FINALE["piano"] = "equilibrio"
 
 
 def parametri(p: dict | None = None, finale: bool = False) -> dict:
@@ -40,6 +43,8 @@ def parametri(p: dict | None = None, finale: bool = False) -> dict:
             out[k] = numero(p[k], lo, hi)
     if p.get("fase") in FASI:
         out["fase"] = p["fase"]
+    if finale and p.get("piano") in PIANI:
+        out["piano"] = p["piano"]
     if isinstance(p.get("altre_cer"), bool):
         out["altre_cer"] = p["altre_cer"]
     return out

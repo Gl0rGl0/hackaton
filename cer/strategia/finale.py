@@ -45,6 +45,21 @@ RISERVA_RIENTRO_ACCONTO = 0.2
 TOLLERANZA_DURA = 1500.0   # oltre il pavimento di tanto si taglia anche il prelievo di giorno delle imprese
 QUOTA_PAREGGIO = 0.85      # il pareggio spende fino all'85% dell'incentivo atteso (M2: 71-75% dei casi pari al rivale contro 54-63% con 0,75)
 
+# Piani del turno (piano, sezione 10): tutti rispettano pavimento, freno e rientro; cambia solo come si divide
+# la spesa. Senza LLM gioca "equilibrio" (i valori sopra, verificati sui replay). Lo stratega ne sceglie uno.
+PIANI = {
+    "equilibrio": {"budget": 1.0, "pareggio": QUOTA_PAREGGIO, "bonus_margine": BONUS_SU_MARGINE_MAX},
+    "difesa": {"budget": 0.5, "pareggio": 0.95, "bonus_margine": BONUS_SU_MARGINE_MAX},     # più listino, meno offerte
+    "presa": {"budget": 1.0, "pareggio": 0.75, "bonus_margine": 0.8},                     # più bonus, listino più magro
+    "prudente": {"budget": 0.4, "pareggio": 0.70, "bonus_margine": 0.3},                  # cassa prima di tutto
+}
+PIANO_BASE = "equilibrio"
+
+
+def piano(par) -> dict:
+    nome = _d(par).get("piano")
+    return PIANI.get(nome if isinstance(nome, str) else "", PIANI[PIANO_BASE])
+
 
 def stato(ctx) -> dict:
     """ctx["finale"]: quello che le politiche si passano nel turno (budget, freno, premi al giorno)."""
@@ -118,7 +133,7 @@ def tetti_finale(listino, a, obs, membri, par, perm_costo, info, ctx) -> None:
         entrata = numero(info.get("entrata_attesa"))
         # premi entro QUOTA_PAREGGIO dell'incentivo atteso; d'inverno (pavimento sotto zero) anche un po' di cassa
         inverno = fido.pavimento(ctx, oggi) <= -2000
-        spesa = max(costo_listino(listino, membri), QUOTA_PAREGGIO * entrata + (0.15 * disp if inverno else 0.0))
+        spesa = max(costo_listino(listino, membri), piano(par)["pareggio"] * entrata + (0.15 * disp if inverno else 0.0))
         perm = {"non_impresa": par["permanenza_eur_mese"],
                 "impresa": par.get("permanenza_imprese_eur_mese", par["permanenza_eur_mese"])}
         pareggio.pareggia(listino, a, obs, membri, perm, spesa, info)
@@ -250,9 +265,10 @@ def budget_finale(obs, a, par, membri, listino, soc, perm_costo, ctx) -> float:
     s = stato(ctx)
     premi_giorno = costo_listino(listino, membri) / max(a.giorni, 1.0)
     m = fido.margini(obs, ctx, premi_giorno, soc)
-    s.update({"budget_atteso": m["atteso"], "budget_peggiore": m["peggiore"], "freno": m["freno"],
+    f = piano(par)["budget"]   # un piano può solo spendere meno di quanto regge la cassa
+    s.update({"budget_atteso": m["atteso"] * f, "budget_peggiore": m["peggiore"] * f, "freno": m["freno"],
               "saldi": m["saldi"], "sociale": soc})
-    return m["atteso"]
+    return m["atteso"] * f
 
 
 def _bonus_livello(tipo: str, bonus_max: float, cfg: config.Config) -> float:
@@ -349,7 +365,7 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             rapporto_migliore = v_noi / v_best if v_best > 1e-6 else None
         bonus = _bonus_livello(tipo, bonus_max, cfg)
         if not tipo.startswith("famiglia"):
-            bonus = min(bonus, max(quota_ing, BONUS_SU_MARGINE_MAX * margine_tot))
+            bonus = min(bonus, max(quota_ing, piano(par)["bonus_margine"] * margine_tot))
         if frenato:
             bonus = min(bonus, quota_ing)
         bonus = round(bonus, 2)
@@ -393,7 +409,19 @@ def offerte_finale(a, obs, membri, listino, par, budget, info_listino, ctx):
             nominale += dt["bonus"]
         tenuti.append(cid)
     offerte = [{"candidate_id": cid, "bonus_eur": dettagli[cid]["bonus"]} for cid in tenuti]
-    return offerte, {"metodo": metodo, "valutati": len(voci), "scartati": scartati,
+    attese = sum(dettagli[cid]["p"] for cid in tenuti)
+    mem = _memoria(ctx)
+    if mem is not None and isinstance(ctx, dict) and isinstance(ctx.get("stato"), dict):
+        # per lo stratega: offerte attese contro accettate al turno dopo (last_tick.offerte)
+        mem.setdefault("offerte_attese", {})[int(numero(obs.get("tick")))] = {"n": len(tenuti), "attese": round(attese, 1)}
+    deficit = None
+    if camp is not None:
+        try:
+            deficit = camp.deficit()
+        except Exception:  # noqa: BLE001
+            deficit = None
+    return offerte, {"attese": round(attese, 1), "deficit_campana_kwh": deficit,
+                     "kwh_avanti_attesi": round(sum(dettagli[cid]["valore"] for cid in tenuti)), "metodo": metodo, "valutati": len(voci), "scartati": scartati,
                      "budget_atteso": round(budget, 2), "budget_peggiore": round(peggiore, 2),
                      "bonus_nominali": round(nominale, 2),
                      "scelti": [dict(id=cid, **dettagli[cid]) for cid in tenuti]}

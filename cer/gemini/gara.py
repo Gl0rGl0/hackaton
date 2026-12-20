@@ -51,6 +51,24 @@ LATENZE_P90: dict[str, dict[str, float]] = {
 
 
 @dataclass(frozen=True)
+class Compito:
+    """Cosa si chiede al modello: istruzioni di sistema, schema chiuso della risposta e funzione che la ripulisce
+    (dal JSON grezzo a un dizionario di valori noti; solleva se la risposta non serve)."""
+    istruzioni: str
+    schema: object
+    analizza: Callable[[dict], dict]
+
+
+def _parametri(grezzo: dict) -> dict:
+    p = strategia.parametri(grezzo)
+    p["motivazione"] = str(grezzo.get("motivazione", ""))[:300]
+    return p
+
+
+PARAMETRI = Compito(ISTRUZIONI, Parametri, _parametri)
+
+
+@dataclass(frozen=True)
 class Candidato:
     nome: str
     vertex: bool
@@ -146,7 +164,8 @@ def _cliente(c: Candidato) -> genai.Client:
     return _client[k]
 
 
-def _config(livello: str | None = None) -> types.GenerateContentConfig:
+def _config(livello: str | None = None, compito: Compito | None = None) -> types.GenerateContentConfig:
+    compito = compito or PARAMETRI
     kw = {}
     livello = livello or (RAGIONAMENTO or None)
     if livello:
@@ -154,13 +173,15 @@ def _config(livello: str | None = None) -> types.GenerateContentConfig:
     max_tok = int(_env_f("GEMINI_MAX_TOKEN", 16384))
     if max_tok > 0:  # comprende i token di ragionamento: troppo basso tronca la risposta
         kw["max_output_tokens"] = max_tok
-    return types.GenerateContentConfig(system_instruction=ISTRUZIONI, response_mime_type="application/json",
-                                       response_schema=Parametri, **kw)
+    return types.GenerateContentConfig(system_instruction=compito.istruzioni, response_mime_type="application/json",
+                                       response_schema=compito.schema, **kw)
 
 
-async def _una(c: Candidato, testo: str, add_usage: Callable | None, livello: str | None = None) -> dict:
+async def _una(c: Candidato, testo: str, add_usage: Callable | None, livello: str | None = None,
+               compito: Compito | None = None) -> dict:
     t0 = time.monotonic()
-    r = await _cliente(c).aio.models.generate_content(model=c.modello, contents=testo, config=_config(livello))
+    r = await _cliente(c).aio.models.generate_content(model=c.modello, contents=testo,
+                                                      config=_config(livello, compito))
     um = getattr(r, "usage_metadata", None)
     if um and add_usage:  # obbligatorio per la regia: anche le risposte arrivate e scartate
         uscita = (um.candidates_token_count or 0) + (getattr(um, "thoughts_token_count", None) or 0)
@@ -170,21 +191,20 @@ async def _una(c: Candidato, testo: str, add_usage: Callable | None, livello: st
     grezzo = json.loads(m.group(0) if m else risposta)
     if not isinstance(grezzo, dict):
         raise ValueError("risposta non è un oggetto")
-    p = strategia.parametri(grezzo)
-    p["motivazione"] = str(grezzo.get("motivazione", ""))[:300]
+    p = (compito or PARAMETRI).analizza(grezzo)
     p["_fonte"] = f"{c.nome}/{c.modello}/{livello or RAGIONAMENTO} {time.monotonic() - t0:.1f}s"
     return p
 
 
 async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None = None,
-                       lista: list[Candidato] | None = None) -> dict:
+                       lista: list[Candidato] | None = None, compito: Compito | None = None) -> dict:
     lista = candidati() if lista is None else lista
     if not lista:
         raise RuntimeError("nessun candidato Gemini configurato")
     finestra = min(finestra_s(), timeout_s)
     chiamate = piano(lista, finestra)
     rango = {lv: i for i, lv in enumerate(LIVELLI)}
-    compiti = {asyncio.create_task(_una(c, testo, add_usage, lv)): rango.get(lv, 0) for c, lv in chiamate}
+    compiti = {asyncio.create_task(_una(c, testo, add_usage, lv, compito=compito)): rango.get(lv, 0) for c, lv in chiamate}
     if len(chiamate) != len(lista) or any(lv != livello_base() for _, lv in chiamate):
         log.info("gara in %.1fs: %s", finestra, ", ".join(f"{c.nome}/{lv}" for c, lv in chiamate))
     errori: list[str] = []
@@ -220,7 +240,7 @@ async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None 
 
 
 async def ripiego(testo: str, timeout_s: float, add_usage: Callable | None = None,
-                  lista: list[Candidato] | None = None, n: int = 2) -> dict:
+                  lista: list[Candidato] | None = None, n: int = 2, compito: Compito | None = None) -> dict:
     """Secondo tentativo dopo una gara fallita o scaduta: i modelli più veloci (latenza misurata al livello base),
     al livello base, su chiavi diverse. Vince la prima risposta valida entro timeout_s; altrimenti solleva e
     decide il codice."""
@@ -230,7 +250,7 @@ async def ripiego(testo: str, timeout_s: float, add_usage: Callable | None = Non
     base = livello_base()
     tab = latenze()
     veloci = sorted(lista, key=lambda c: tab.get(c.modello, {}).get(base, 99.0))[:max(1, n)]
-    compiti = [asyncio.create_task(_una(c, testo, add_usage, base)) for c in veloci]
+    compiti = [asyncio.create_task(_una(c, testo, add_usage, base, compito=compito)) for c in veloci]
     errori: list[str] = []
     fine = time.monotonic() + timeout_s
     try:

@@ -23,7 +23,7 @@ ENV = {"GEMINI_LIVELLO_ADATTIVO": "1", "GEMINI_FINESTRA_S": "60", "GEMINI_RISERV
 
 def finta(tempi: dict, falliti=()):
     """_una finta: dorme tempi[(nome, livello)] secondi, fallisce per le coppie in falliti."""
-    async def _una(c, testo, add_usage, livello=None):
+    async def _una(c, testo, add_usage, livello=None, compito=None):
         await asyncio.sleep(tempi.get((c.nome, livello), 0.01))
         if (c.nome, livello) in falliti:
             raise RuntimeError("503")
@@ -164,7 +164,7 @@ class Cascata(unittest.TestCase):
         calls = {"n": 0}
         base = finta({}, ())
 
-        async def una(c, testo, add_usage, livello=None):
+        async def una(c, testo, add_usage, livello=None, compito=None):
             calls["n"] += 1
             if calls["n"] <= 3:          # le chiamate della gara
                 raise RuntimeError("503")
