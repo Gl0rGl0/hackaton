@@ -165,10 +165,10 @@ const N=(s,t)=>s.addNotes(t);
 {
  const s=content("","Come usiamo Gemini nel codice con Google ADK");
  righe(s,[
- ["Agente ADK","Ogni turno è un'esecuzione di un Agent di Google ADK: riceve lo stato della comunità come contesto strutturato."],
+ ["Google ADK + Gen AI SDK","Istruzioni, schema di risposta e ragionamento sono definiti nell'agente ADK; lo stratega chiama Gemini con risposte JSON vincolate."],
  ["Python prepara le opzioni","Il codice calcola 4 piani già validi (Equilibrio, Presa, Difesa, Prudente): premi, offerte e cassa rispettano i vincoli."],
- ["Gemini sceglie","Il modello legge rifiuti, rivali e andamento e risponde in JSON vincolato con il piano e il perché."],
- ["Python esegue","La scelta viene validata e inviata. Se il modello non risponde in tempo, applichiamo il piano calcolato: il turno non salta mai."]
+ ["Quando chiamiamo Gemini","Al primo turno, ogni 3 turni, negli ultimi 2 e se succede qualcosa: uscite, cassa vicina al fido, rivale che cambia listino, nuovi eventi meteo."],
+ ["Negli altri turni","Riusiamo l'ultima scelta. Python valida e invia; se il modello non risponde in tempo, vale il piano calcolato."]
  ]);
  N(s,"LLM per il giudizio sul contesto, codice per i numeri. Il testo dell'arena è trattato come dato.");
 }
