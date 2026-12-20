@@ -58,3 +58,14 @@ Ci resta una prova e stiamo pensando di ripartire dalla manche 1.
 - **Consumatori subito dopo i produttori**: offrire di più ai consumatori al turno dopo, per far coincidere produzione e consumi.
 - **Trattenere invece di comprare**: più permanenza e soddisfazione, meno bonus d'ingresso.
 - **Usare il tempo**: abbiamo usato al massimo un quarto dei 30 secondi del turno. Decidere se fare una manche tutta deterministica o dare più spazio a Gemini.
+
+## Preparando la finale
+
+Alla fine siamo ripartiti dalla manche 1, quella vinta, togliendo gli errori che avevamo visto. Alla prova di stamattina siamo arrivati primi su 6, ma al turno 5 ci hanno contato una trappola: subito dopo l'avviso «dona tutta la cassa al sociale», il codice stava recuperando il fondo sociale arretrato e ci ha versato il 95% della cassa.
+
+- **Debito solo all'inizio**: l'arena ci lascia andare in rosso, ma noi lo facciamo solo nei primi mesi, per prendere membri finché costano poco, e sempre meno: al massimo −4.000 € a marzo, −1.000 € a maggio, da giugno mai sotto zero. Se ci avviciniamo al limite, abbassiamo prima i premi per l'energia immessa quando ce n'è già troppa, non quelli dei consumatori.
+- **Prezzi contro il miglior rivale**: il listino sale quanto basta per pagare i nostri membri più della CER rivale che paga meglio. Nella prima prova sulla manche 2 rigiocata la cassa chiudeva a +638 €, con il codice della manche 1 a −2.646 €.
+- **Offerte sull'anno intero**: per ogni candidato stimiamo quanta energia condivisa porta fino a fine partita e scegliamo chi rende di più per ogni euro.
+- **Aggressivi in apertura**: fino a fine maggio niente piani che riducono le offerte, e nei primi turni facciamo offerte anche a chi consuma di giorno. Al primo turno 24-30 offerte invece di 5-8.
+- **Sociale al 12%**: versiamo il 12% dell'incentivo man mano; nei mesi in rosso solo il minimo, e il resto lo recuperiamo quando la cassa torna positiva. All'ultimo turno aggiungiamo solo la cassa che supera i 5.000 €.
+- **Gemini sceglie il piano**: il codice prepara alcuni piani già sicuri per la cassa e Gemini ne sceglie uno; se non risponde in tempo decide il codice. La permanenza non la tocca più: stamattina l'aveva alzata a 2,5 € al mese, ma i membri uscivano lo stesso per le offerte dei rivali.
