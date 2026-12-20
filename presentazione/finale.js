@@ -94,124 +94,101 @@ function three(s,data){
     write(s,caption,x,2.87,2.68,1,13,false,C.text2);
   });
 }
-pres.addSection({title:"Apertura"});
+function righe(s,rows){
+ rows.forEach(([k,d],i)=>{
+  const y=1.44+.72*i;
+  write(s,k,M,y,2.66,.62,14,true,i===0?C.accent1:C.text1);
+  write(s,d,3.35,y,6.03,.66,12,false,C.text2);
+ });
+}
+const N=(s,t)=>s.addNotes(t);
 {
- const s=pres.addSlide({masterName:"COPERTINA",sectionTitle:"Apertura"});
+ const s=pres.addSlide({masterName:"COPERTINA"});
  s.addText("Quale membro serve alla comunità?",{placeholder:"title"});
- s.addText("Scegliamo chi invitare e quali consumi premiare per condividere più energia senza compromettere la cassa.",{placeholder:"body"});
+ s.addText("Un agente che sceglie chi invitare e quali consumi premiare per condividere più energia senza compromettere la cassa.",{placeholder:"body"});
  chip(s,M,4.35,1.8,"100 kWh immessi","Produzione");
  chip(s,2.56,4.35,2.1,"30 kWh condivisi","Prima");
  chip(s,4.82,4.35,2.7,"70 kWh con la nuova PMI","Dopo");
  write(s,"Team EnGinEers · Hackathon EffAI × GDG Brescia",M,4.95,7,.3,11,false,C.text2);
- label(s,1);
-}
-pres.addSection({title:"Percorso"});
-{
- const s=content("Percorso","Prima prova · Crescita e liquidità");
- three(s,[["60 → 196","membri","Abbiamo premiato prima i produttori, poi anche chi consumava di giorno."],
- ["96.903 €","incentivi maturati","Durante l’anno la comunità riceve un acconto dell’80%."],
- ["−1.195 €","in cassa","All’inizio dell’ultimo turno dovevamo ancora ricevere il conguaglio."]]);
- takeaway(s,"Avevamo guardato quanto avremmo incassato. Per mantenere le promesse ai membri dovevamo anche prevedere quando sarebbero arrivati i soldi.");
- label(s,2);
+ N(s,"Apertura: l'incentivo premia solo l'energia condivisa, quindi conta chi entra.");
 }
 {
- const s=content("Percorso","Manche 1 · Chi abbiamo portato nella CER");
- write(s,"I primi 40 ingressi",M,1.48,4.2,.42,17,true);
- [["PMI con fotovoltaico",14],["PMI consumatrici",13],["Piccole industrie",8],["Altri membri",5]].forEach(([name,v],i)=>{
-  let y=2.1+.44*i;
-  write(s,name,M,y,2.12,.35,12);
-  s.addShape(pres.shapes.RECTANGLE,{x:2.74,y:y+.035,w:v*.119,h:.19,line:{transparency:100},fill:{color:i===3?HEX.accent3:HEX.accent1}});
-  write(s,String(v),4.56,y,.39,.33,12,true);
+ const s=content("","La nostra strategia in una frase");
+ three(s,[["Chi","entra","Invitiamo i membri che aumentano l'energia condivisa: consumi di giorno dove c'è sole in eccesso."],
+ ["Quanto","premiamo","Un listino orario che sposta i consumi nelle ore di produzione, senza regalare margine."],
+ ["Quando","spendiamo","Ogni promessa è coperta dalla cassa prevista: l'incentivo arriva in acconto e conguaglio."]]);
+ takeaway(s,"Un LLM decide la direzione, il codice garantisce i numeri: ogni scelta di Gemini passa da vincoli verificati in Python.");
+ N(s,"Tre leve: acquisizione, listino, liquidità.");
+}
+{
+ const s=content("","Manche 1 · Cosa ha funzionato");
+ s.addChart(pres.charts.BAR,[{name:"Membri",labels:["Inizio","Fine manche 1"],values:[60,357]}],
+  {x:M,y:1.35,w:4.1,h:2.6,barDir:"col",chartColors:[HEX.accent1],showValue:true,dataLabelFontSize:12,
+   catAxisLabelFontSize:11,valAxisHidden:true,valGridLine:{style:"none"},showLegend:false});
+ [["220.878 €","incentivi incassati"],["12%","al fondo sociale (26.408 €)"],["2,12","punteggio economico"]].forEach(([k,d],i)=>{
+  const y=1.45+.85*i;write(s,k,5.3,y,4,.45,24,true,i?C.text1:C.accent1);write(s,d,5.3,y+.45,4,.3,12,false,C.text2);
  });
- card(s,5.25,1.48,4.15,2.31,"Energia condivisa");
- write(s,"37%",5.53,1.67,3.55,.69,36,true,C.accent1);
- write(s,"dell’energia immessa era condivisa. Eravamo 357 membri all’ultimo turno, ma nelle ore di sole mancavano ancora consumi.",5.53,2.49,3.61,1.17,13);
- takeaway(s,"I premi oscillavano molto. Per proteggerci dal maltempo abbiamo deciso di limitare gli aumenti del listino e la spesa complessiva.");
- label(s,3);
+ takeaway(s,"Crescita aggressiva verso PMI e industrie che consumano di giorno: molta energia condivisa, cassa sempre positiva a fine anno.");
+ N(s,"Manche 1: 60 a 357 membri.");
 }
 {
- const s=content("Percorso","Manche 2 · Il costo della prudenza");
- three(s,[["52%","adesioni in manche 1","199 offerte accettate su 383 nei primi 24 turni."],
- ["9,5%","adesioni in manche 2","39 su 410. Nei turni 2 e 3 nessuna delle sette offerte da 300 € alle industrie è stata accettata."],
- ["20 su 24","turni con tagli","Il tetto di cassa ha ridotto la spesa prevista anche quando volevamo rialzare i premi."]]);
- takeaway(s,"Rigiocando gli stessi turni senza quel tetto, il premio alle imprese dalle 12 alle 16 sale da 1,12 a 2,06 centesimi/kWh. La reazione dei membri resta da verificare.");
- label(s,4);
-}
-{
- const s=content("Percorso","Seconda prova · Una decisione reale");
- lab(s,"20 DICEMBRE    /    TURNO 2    /    CINQUE BOT",M,1.31,8.8,"Turno");
- s.addShape(pres.shapes.LINE,{x:.7,y:1.88,w:8.5,h:0,line:{color:HEX.accent5,width:1}});
- [["Osservazione","3 sì su 14","Abbiamo 69 membri e 2.319 € in cassa. Nel turno prima, 11 candidati hanno rifiutato."],
- ["Confronto","Due piani","30 offerte in entrambi. Al secondo saldo stimiamo −282 € con Equilibrio e −308 € con Presa."],
- ["Scelta di Gemini","Presa","Dopo i rifiuti, Gemini privilegia i bonus d’ingresso. Python verifica gli importi e invia le offerte."]].forEach(([t,k,d],i)=>{
-  const x=M+3*i;
-  s.addShape(pres.shapes.OVAL,{x,y:1.78,w:.2,h:.2,fill:{color:[C.text1,C.accent2,C.accent1][i]},line:{transparency:100}});
-  lab(s,t,x,2.1,2.7,t);write(s,k,x,2.43,2.84,.43,19,true);write(s,d,x,2.96,2.76,1,12,false,C.text2);
+ const s=content("","Manche 2 · I freni che ci hanno fermato");
+ s.addChart(pres.charts.BAR,[{name:"Incentivi (k€)",labels:["Manche 1","Manche 2"],values:[220.9,18.3]}],
+  {x:M,y:1.35,w:3.4,h:2.6,barDir:"col",chartColors:[HEX.accent1,HEX.accent6],showValue:true,dataLabelFontSize:12,
+   catAxisLabelFontSize:11,valAxisHidden:true,valGridLine:{style:"none"},showLegend:false,
+   title:"Incentivi incassati (k€)",showTitle:true,titleFontSize:11});
+ [["Limite di variazione","Il listino poteva salire poco per turno: premi troppo bassi per attirare."],
+  ["Tetto premi e semaforo cassa","Tagli alla spesa in 20 turni su 24, anche con cassa sana."],
+  ["Bersaglio sbagliato","277 offerte su 410 a famiglie: pochi kWh condivisi. Adesioni dal 52% al 9,5%."]].forEach(([k,d],i)=>{
+  const y=1.38+.88*i;write(s,k,4.35,y,5,.3,14,true);write(s,d,4.35,y+.33,5,.5,12,false,C.text2);
  });
- takeaway(s,"Al turno 3 vediamo 16 offerte accettate su 30. Conosciamo l’esito di Presa. Per confrontarlo con Equilibrio servirebbe una seconda simulazione.");
- label(s,5);
-}
-function righe(s,rows){
- rows.forEach(([k,d],i)=>{
-  const y=1.44+.85*i;
-  write(s,k,M,y,2.66,.72,14,true,i===0?C.accent1:C.text1);
-  write(s,d,3.35,y,6.03,.76,12.5,false,C.text2);
- });
+ takeaway(s,"Le protezioni aggiunte dopo la manche 1 hanno reso l'agente troppo prudente. In finale le abbiamo rimosse.");
+ N(s,"Diagnosi via replay offline della manche 2.");
 }
 {
- const s=content("Percorso","Le persone · Perché restare nella CER?");
+ const s=content("","Prova di oggi · 1° su 6");
+ three(s,[["1° / 6","classifica","Contro cinque bot, con la strategia finale."],
+ ["2,25","punteggio","Ritorno al livello della manche 1, senza i freni della manche 2."],
+ ["0 €","sotto il fido","La cassa resta nel fido previsto per tutto l'anno."]]);
+ takeaway(s,"La prova conferma il ritorno alla logica della manche 1, con la cassa pianificata mese per mese.");
+ N(s,"Prova del 20/12.");
+}
+{
+ const s=content("","Strategia finale · I nostri membri target");
+ const h=[0,3,6,8,10,12,14,16,18,21,23];
+ s.addChart(pres.charts.LINE,[
+  {name:"Produzione",labels:h.map(x=>x+":00"),values:[0,0,5,30,70,100,85,45,8,0,0]},
+  {name:"Consumo target",labels:h.map(x=>x+":00"),values:[10,8,20,60,80,85,80,60,30,15,10]}],
+  {x:M,y:1.3,w:4.4,h:2.65,chartColors:[HEX.accent2,HEX.accent1],lineSize:2,lineDataSymbol:"none",
+   catAxisLabelFontSize:9,valAxisHidden:true,valGridLine:{style:"none"},showLegend:true,legendPos:"b",legendFontSize:10});
+ [["Apertura","Industrie e PMI consumatrici: consumo diurno che assorbe il sole."],
+  ["Ottobre → marzo","Produttori: nuovi impianti quando i consumatori sono già dentro."],
+  ["Campana","Produzione e consumo sovrapposti ora per ora: è l'energia condivisa."],
+  ["Fido fino a 4.000 €","Spendiamo in anticipo, rientriamo col conguaglio."]].forEach(([k,d],i)=>{
+  const y=1.3+.68*i;write(s,k,5.3,y,4.1,.28,13,true,i?C.text1:C.accent1);write(s,d,5.3,y+.28,4.1,.4,11,false,C.text2);
+ });
+ takeaway(s,"Prima i consumatori, poi i produttori: ogni kWh immesso trova subito qualcuno che lo usa.");
+ N(s,"Campana illustrativa.");
+}
+{
+ const s=content("","Come l'abbiamo realizzato · Gemini come stratega");
  righe(s,[
- ["Convenienza","Calcoliamo quanto valgono i premi per i consumi di ogni membro e confrontiamo il risultato con i listini rivali."],
- ["Turno 13 della prova","Gemini alza il contributo mensile a 2,50 € per i privati e a 2 € per le imprese. Al turno dopo osserviamo altre 7 uscite."],
- ["Soddisfazione","Il punteggio normalizzato è 0,23. Rimane sotto il riferimento di 1. Le uscite da sole non misurano il benessere di chi resta."]
+ ["Google ADK","L'agente è costruito con Agent Development Kit: sessione, strumenti e ciclo di turno."],
+ ["Gemini sceglie","A ogni turno Gemini sceglie fra 4 piani già validi (Equilibrio, Presa, Difesa, Prudente), con vincoli in apertura."],
+ ["Gara fra modelli","Helium e 3.5 Flash Lite in parallelo: vince la prima risposta JSON valida entro la scadenza."],
+ ["Ripiego deterministico","Se nessun modello risponde in tempo, Python applica il piano calcolato: il turno non salta mai."]
  ]);
- takeaway(s,"Per la finale fissiamo via codice il contributo mensile a 1 € per i privati e 0,50 € per le imprese. Vogliamo prima misurare quanto rende ogni aumento.");
- label(s,6);
-}
-pres.addSection({title:"Finale"});
-{
- const s=content("Finale","Per la finale ripartiamo dalla manche 1");
- [["Equilibrio","Bilancia acquisizione e premi."],["Presa","Aumenta i bonus per attirare nuovi membri."],["Difesa","Alza i premi per trattenere i membri."],["Prudente","Riduce la spesa se la cassa è a rischio."]].forEach(([name,d],i)=>{
-  const x=M+(i%2)*2.22,y=1.54+Math.floor(i/2)*1.71;
-  card(s,x,y,2.07,1.54,name,i?C.background2:C.text1);
-  write(s,name,x+.17,y+.17,1.8,.35,14,true,i?C.text1:C.background1);
-  write(s,d,x+.17,y+.58,1.76,.88,12,false,i?C.text2:C.accent5);
- });
- [["Nuovi membri","Stimiamo i kWh condivisi in più fino a dicembre e confrontiamo i prezzi rivali."],
- ["Fido e liquidità","La soglia di cassa prevista sale da −4.000 € a marzo a zero da giugno."],
- ["Gemini e codice","Gemini sceglie fra i piani ammessi. Python fissa la permanenza e punta al 12% per il fondo sociale."]].forEach(([k,d],i)=>{
-  const y=1.52+1.15*i;write(s,k,5.26,y,4.1,.32,14,true);write(s,d,5.26,y+.39,4.13,.87,12,false,C.text2);
- });
- label(s,7);
+ N(s,"Perché LLM: giudizio sul contesto (rifiuti, rivali). Perché non solo LLM: numeri e cassa.");
 }
 {
- const s=content("Finale","Lo stack Google e il ruolo di Gemini");
+ const s=content("","Stack tecnico");
  righe(s,[
- ["Gemini 3.5 Flash Lite","Nella prova del 20 dicembre ha scelto fra i piani ammessi. In 15 turni abbiamo usato 11 risposte nuove e 4 volte la scelta precedente."],
- ["Google Gen AI SDK","Lo stratega usa chiamate parallele e risposte JSON vincolate. Il client supporta Vertex AI e Gemini API."],
- ["Google ADK","Per la strategia a parametri abbiamo sviluppato un Agent con InMemoryRunner. Lo stratega della finale usa direttamente l’SDK."]
+ ["Python + scipy","Politiche componibili nel pacchetto cer/, ottimizzazione del listino con scipy."],
+ ["Difesa da prompt injection","Il testo dell'arena è trattato come dato: l'output di Gemini è JSON vincolato e validato."],
+ ["Replay offline","Rigiochiamo le partite registrate per misurare ogni modifica prima della gara."],
+ ["139 test","Equivalenza, vincoli di cassa e listino verificati a ogni commit."]
  ]);
- takeaway(s,"26 test offline superati. Dal diario alla modifica in Git (63c0753), abbiamo ricostruito perché il bonus mensile è tornato sotto il controllo di Python.");
- label(s,8);
-}
-{
- const s=content("Finale","Risultati · Quanto torna alla comunità?");
- const rows=[
-  ["Dati di fine partita","Manche 1","Manche 2","Prova 20/12"],
-  ["Incentivi incassati","220.878 €","18.342 €","94.976 €"],
-  ["Fondo sociale","26.408 €","2.105 €","12.849 €"],
-  ["Cassa ricostruita","48.302 €","4.432 €","20.125 €"],
-  ["Punteggio economico","2,12","0,16","0,57"]
- ];
- rows.forEach((r,i)=>{
-  const y=1.33+i*.45;
-  if(i===0||i===2) s.addShape(pres.shapes.RECTANGLE,{x:M,y,w:8.8,h:.44,fill:{color:i?HEX.lt2:HEX.dk1},line:{transparency:100}});
-  r.forEach((v,j)=>txt(s,v,{x:[.76,3.77,5.63,7.44][j],y,w:j?1.73:2.99,h:.44,fontSize:12.5,bold:!i||i===2,align:j?"right":"left",valign:"middle",color:!i?C.background1:i===2?C.accent1:C.text1}));
- });
- write(s,"Token LLM · Il client invia i conteggi alla regia. Il totale è consultabile nel pannello «Token LLM».",M,3.73,8.85,.47,11.5,false,C.text2);
- card(s,M,4.23,8.8,.89,"Considerazione");
- write(s,"In entrambe le manche abbiamo destinato al sociale circa il 12% degli incentivi. Condividere più energia ci ha permesso di versare molto di più.",.82,4.38,8.32,.68,13);
- label(s,9);
+ N(s,"Chiusura tecnica.");
 }
 // Mantieni la palette del file originale anche fuori dall'ambiente di creazione.
 (async()=>{
