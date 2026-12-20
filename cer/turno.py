@@ -17,6 +17,7 @@ Il replay fedele e le analisi leggono queste chiavi: nomi e ordine non si cambia
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -110,6 +111,7 @@ class Agente:
         self.registro = registro if registro is not None else Registro()
         self.versione = versione
         self.match_corrente = None  # per gli ack, che possono arrivare senza match_id
+        self._campagne_inviate: dict = {}
 
     @property
     def match_start(self) -> dict | None:
@@ -150,7 +152,7 @@ class Agente:
             diario["stratega_piani"] = parametri.pop("_piani", None)
         else:
             from cer.gemini.consulta import proponi
-            parametri = await proponi(obs, tempo_s, add_usage)
+            parametri = await proponi(obs, tempo_s, add_usage, ctx)
         return parametri
 
     async def con_gemini(self, obs: dict, base: dict, diario: dict, ctx: dict | None = None) -> dict:
@@ -161,7 +163,7 @@ class Agente:
         I moduli di cer.gemini si importano qui dentro: senza USA_GEMINI non devono servire."""
         from cer.gemini import cadenza
         finale = config.da_contesto(ctx).finale if isinstance(ctx, dict) else False
-        motivo = cadenza.motivo_chiamata(obs)
+        motivo = cadenza.motivo_chiamata(obs, ctx)
         if motivo is None:  # turno senza chiamata: riuso i parametri dell'ultima risposta di Gemini
             parametri = cadenza.ultimi_parametri(obs)
             if not parametri:
@@ -181,9 +183,9 @@ class Agente:
             log.warning("Gemini non disponibile (%r): resto sulla strategia in codice", eccezione)
             diario["gemini_errore"] = repr(eccezione)[:TESTO_MAX_CARATTERI]
             return self._con_gli_ultimi_parametri(obs, base)
-        cadenza.ricorda(obs, parametri)
         diario["fonte"] = "gemini"
         diario["gemini"] = parametri
+        diario["_gemini_da_ricordare"] = parametri
         motivazione = str(parametri.get("motivazione", ""))[:TESTO_MAX_CARATTERI]
         log.info("Gemini [%s] (%s): %s", motivo, parametri.get("_fonte", "adk"), motivazione)
         return strategia.applica_proposta(base, parametri)
@@ -201,6 +203,7 @@ class Agente:
 
         ctx = self._contesto(turno)
         base = self._strategia_in_codice(turno, ctx)
+        base_info = copy.deepcopy(strategia.memoria.get("info") or {}) if base is not None else None
 
         decisione = None
         if base is not None and self.usa_gemini:
@@ -210,15 +213,16 @@ class Agente:
         if decisione is None:
             decisione = self._livello_senza_offerte(turno, base, ctx)
         if decisione is None:
-            decisione = self._livello_riserva(turno)
+            decisione = self._livello_riserva(turno, ctx)
 
-        _chiudi_diario(turno, ctx, base)
+        _chiudi_diario(turno, ctx, base, base_info)
         if turno.diario["note"]:
             log.info("turno %s, correzioni: %s", tick, "; ".join(turno.diario["note"]))
         if decisione is None:
             log.error("turno %s: nessuna decisione possibile", tick)
             self.registro.salva(match_id, f"diario_{tick:03d}.json", turno.diario)
             return None
+        self._campagne_inviate[(self.match_corrente, tick)] = bool(decisione.get("campagne"))
         try:
             contesto.dopo_decisione(obs, decisione, ctx)
         except Exception as eccezione:  # noqa: BLE001
@@ -253,7 +257,12 @@ class Agente:
             completa = None
         if completa is None:
             return None
-        return turno.valida(completa, "completa", ctx)
+        res = turno.valida(completa, "completa", ctx)
+        p_ric = turno.diario.pop("_gemini_da_ricordare", None)
+        if res is not None and p_ric is not None:
+            from cer.gemini import cadenza
+            cadenza.ricorda(turno.obs, p_ric)
+        return res
 
     def _livello_senza_gemini(self, turno: _Turno, base: dict, ctx: dict | None) -> dict | None:
         """Livello 2, senza Gemini: la decisione della strategia in codice. Con Gemini spento è la strada normale
@@ -278,11 +287,11 @@ class Agente:
         ridotta = {**ridotta, "offerte": [], "campagne": []}
         return turno.valida(ridotta, "senza_offerte", ctx) or turno.valida(ridotta, "senza_offerte", None)
 
-    def _livello_riserva(self, turno: _Turno) -> dict | None:
+    def _livello_riserva(self, turno: _Turno, ctx: dict | None = None) -> dict | None:
         """Livello 4, riserva: nessuna spesa, solo il minimo sociale. None se cade anche questa."""
         turno.diario["fonte"] = "riserva"
         try:
-            decisione = sicurezza.decisione_riserva(turno.obs)
+            decisione = sicurezza.decisione_riserva(turno.obs, ctx)
             if not ben_formata(decisione):
                 raise ValueError("riserva malformata")
             turno.diario["livello"] = "riserva"
@@ -312,14 +321,16 @@ class Agente:
 
     def _ack(self, messaggio: dict) -> None:
         """Salva la risposta dell'arena a una decisione inviata."""
+        mid = messaggio.get("match_id") or self.match_corrente
         tick = int(comuni.numero(messaggio.get("tick"), -1, TICK_ACK_MAX, -1))
-        self.registro.salva(messaggio.get("match_id") or self.match_corrente, f"ack_{tick:03d}.json", messaggio)
-        if messaggio.get("accepted") is False:  # un rifiuto spegne le campagne per tutta la partita
+        self.registro.salva(mid, f"ack_{tick:03d}.json", messaggio)
+        if (messaggio.get("accepted") is False and not messaggio.get("late")
+                and self._campagne_inviate.get((mid, tick))):
             from cer.offerte import campagne
             campagne.segna_ack({"stato": contesto.stato_partita()}, False)
 
 
-def _chiudi_diario(turno: _Turno, ctx: dict | None, base: dict | None) -> None:
+def _chiudi_diario(turno: _Turno, ctx: dict | None, base: dict | None, base_info: dict | None = None) -> None:
     """Aggiunge al diario, in quest'ordine: anomalie di lettura, errori del turno (prima quelli della catena, poi
     quelli dei moduli caduti nel contesto), note della strategia."""
     diario, errori = turno.diario, turno.errori
@@ -333,7 +344,10 @@ def _chiudi_diario(turno: _Turno, ctx: dict | None, base: dict | None) -> None:
         primo = errori[0]
         diario["errore"] = f"{primo['punto']}: {primo['errore']}"[:TESTO_MAX_CARATTERI]
     if base is not None:
-        info = strategia.memoria.get("info") or {}
+        if diario.get("fonte") == "codice" and base_info is not None:
+            info = base_info
+        else:
+            info = strategia.memoria.get("info") or {}
         diario["info"] = riduci(info)
         if info.get("manche2"):
             diario["manche2"] = riduci(info["manche2"])

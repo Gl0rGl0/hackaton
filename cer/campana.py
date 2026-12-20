@@ -12,7 +12,6 @@ d'inverno e molto da aprile, un produttore il contrario. Solo numeri, nessun tes
 from __future__ import annotations
 
 import calendar
-import heapq
 import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -191,48 +190,60 @@ class Voce:
 
 
 def scegli_greedy(campana: Campana, voci: dict[str, Voce], budget: float, max_n: int) -> list[str]:
-    """Gli id scelti con un greedy pigro sul guadagno marginale della campana (la funzione è concava: i guadagni
-    scendono soltanto). Il guadagno di una voce è p_accetta × peso × ΔC. Due ordini (guadagno, guadagno per
-    euro), vince quello con più valore, come lo zaino della manche 1."""
+    """Gli id scelti con un greedy sul guadagno marginale della campana: rivaluta i candidati toccati dall'ultimo
+    aggiunto (inclusi quelli con ΔC iniziale nullo) quando la complementarità può alzarne il valore. Due ordini
+    (guadagno, guadagno per euro); vince quello con più valore."""
+    mesi = tuple(campana.mesi)
+    taratura = campana.taratura
+    ore_v = {cid: tuple(h for h in range(ORE_GIORNO) if v.immissione_oraria[h] or v.prelievo_orario[h])
+             for cid, v in voci.items()}
+    mask_v = {cid: sum(1 << h for h in ore) for cid, ore in ore_v.items()}
+    peso_v = {cid: v.p_accetta * v.peso * taratura for cid, v in voci.items()}
+
+    def val_ora(ih: float, ph: float) -> float:
+        tot = 0.0
+        for giorni, s in mesi:
+            is_ = ih * s
+            tot += giorni * (is_ if is_ < ph else ph)
+        return tot
 
     def scegli_in_ordine(per_euro: bool) -> tuple[list[str], float]:
-        comunita = campana.copia()
-        valore_attuale = comunita.valore()
-
-        def guadagno(voce: Voce) -> float:
-            """kWh condivisi attesi in più con la comunità di adesso."""
-            return voce.p_accetta * voce.peso * comunita.delta(voce.immissione_oraria, voce.prelievo_orario,
-                                                               valore_attuale)
-
-        def punteggio(voce: Voce, kwh: float) -> float:
-            return kwh / max(voce.costo, COSTO_MINIMO_PER_RAPPORTO_EUR) if per_euro else kwh
-
-        coda = []  # heap di (−punteggio, id, guadagno): in cima la voce che al momento del calcolo valeva di più
-        for id_candidato, voce in voci.items():
-            kwh = guadagno(voce)
-            if kwh > 0:
-                heapq.heappush(coda, (-punteggio(voce, kwh), id_candidato, kwh))
+        imm, pre = list(campana.immissione), list(campana.prelievo)
+        h_val = [val_ora(imm[h], pre[h]) for h in range(ORE_GIORNO)]
+        rimasti = set(voci)
+        cache: dict[str, float] = {}
         scelti, spesa, totale = [], 0.0, 0.0
-        while coda and len(scelti) < max_n:
-            _, id_candidato, _ = heapq.heappop(coda)
-            voce = voci[id_candidato]
-            if spesa + voce.costo > budget + TOLLERANZA:
-                continue
-            # il guadagno in coda può essere vecchio: si ricalcola, e se ora un'altra voce vale di più si rimette
-            # questa in coda col valore aggiornato
-            kwh = guadagno(voce)
-            punti = punteggio(voce, kwh)
-            if coda and punti < -coda[0][0] - TOLLERANZA:
-                if kwh > 0:
-                    heapq.heappush(coda, (-punti, id_candidato, kwh))
-                continue
-            if kwh <= 0:
-                continue
-            scelti.append(id_candidato)
-            spesa += voce.costo
-            totale += kwh
-            comunita.aggiungi(voce.immissione_oraria, voce.prelievo_orario, voce.p_accetta)
-            valore_attuale = comunita.valore()
+        mask_sporco = (1 << ORE_GIORNO) - 1
+        while rimasti and len(scelti) < max_n:
+            migliore, best_score, best_g = None, 0.0, 0.0
+            for cid in list(rimasti):
+                v = voci[cid]
+                if spesa + v.costo > budget + TOLLERANZA:
+                    rimasti.discard(cid)
+                    continue
+                if cid not in cache or (mask_v[cid] & mask_sporco):
+                    di, dp = v.immissione_oraria, v.prelievo_orario
+                    d_raw = 0.0
+                    for h in ore_v[cid]:
+                        d_raw += val_ora(imm[h] + di[h], pre[h] + dp[h]) - h_val[h]
+                    cache[cid] = peso_v[cid] * d_raw
+                kwh = cache[cid]
+                punti = kwh / max(v.costo, COSTO_MINIMO_PER_RAPPORTO_EUR) if per_euro else kwh
+                if kwh > 0 and (migliore is None or punti > best_score or (punti == best_score and cid < migliore)):
+                    migliore, best_score, best_g = cid, punti, kwh
+            if migliore is None:
+                break
+            v = voci[migliore]
+            rimasti.discard(migliore)
+            scelti.append(migliore)
+            spesa += v.costo
+            totale += best_g
+            di, dp, p = v.immissione_oraria, v.prelievo_orario, v.p_accetta
+            for h in ore_v[migliore]:
+                imm[h] += p * di[h]
+                pre[h] += p * dp[h]
+                h_val[h] = val_ora(imm[h], pre[h])
+            mask_sporco = mask_v[migliore]
         return scelti, totale
 
     per_guadagno, per_guadagno_al_costo = scegli_in_ordine(False), scegli_in_ordine(True)

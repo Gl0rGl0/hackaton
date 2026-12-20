@@ -44,7 +44,9 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     par = parametri(par, finale=cfg.finale)
     ctx = ctx if isinstance(ctx, dict) else {"cfg": SPENTO}
     politiche = politiche_del_turno(ctx, cfg)
-    sole_per_turno = memoria.setdefault("sole", {})
+    sole_tutti = memoria.setdefault("sole", {})
+    mid = obs.get("match_id")
+    sole_per_turno = sole_tutti.setdefault(mid if isinstance(mid, str) and mid else "_", {})
     tick = int(numero(obs.get("tick")))
     analisi = analizza(obs, sole_per_turno.get(tick - 1), ctx)
     sole_per_turno[tick] = somma_solare(obs)
@@ -88,13 +90,55 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     }
 
 
+_CHIAVI_STATO_VOLATILI = ("finale", "D_offerte", "D_camp", "D_rif_listini", "C_aperto_dal", "C_conc", "C_livelli", "C_marg")
+
+
+def _salva_stato_strategia(ctx):
+    info_prima = (True, copy.deepcopy(memoria["info"])) if "info" in memoria else (False, None)
+    if not isinstance(ctx, dict):
+        return info_prima, None, None, None
+    fin_prima = (True, copy.deepcopy(ctx["finale"])) if "finale" in ctx else (False, None)
+    bud_prima = (True, copy.deepcopy(ctx["budget_impegni"])) if "budget_impegni" in ctx else (False, None)
+    st = ctx.get("stato")
+    st_prima = {k: ((True, copy.deepcopy(st[k])) if k in st else (False, None)) for k in _CHIAVI_STATO_VOLATILI} if isinstance(st, dict) else None
+    return info_prima, fin_prima, bud_prima, st_prima
+
+
+def _ripristina_stato_strategia(ctx, snap) -> None:
+    info_prima, fin_prima, bud_prima, st_prima = snap
+    if info_prima[0]:
+        memoria["info"] = info_prima[1]
+    else:
+        memoria.pop("info", None)
+    if not isinstance(ctx, dict):
+        return
+    if fin_prima[0]:
+        ctx["finale"] = fin_prima[1]
+    else:
+        ctx.pop("finale", None)
+    if bud_prima[0]:
+        ctx["budget_impegni"] = bud_prima[1]
+    else:
+        ctx.pop("budget_impegni", None)
+    st = ctx.get("stato")
+    if isinstance(st, dict) and st_prima is not None:
+        for k, (aveva, val) in st_prima.items():
+            if aveva:
+                st[k] = val
+            else:
+                st.pop(k, None)
+
+
 def applica_proposta(base: dict, proposta: dict) -> dict:
     """La proposta di Gemini contiene solo parametri: si ricalcola la decisione in codice con quelli.
-    Se manca l'osservazione o qualcosa va storto si tiene la decisione di base."""
+    Se manca l'osservazione o qualcosa va storto si tiene la decisione di base, senza sporcare ctx o info."""
     obs = memoria.get("ultimo_obs")
     if not isinstance(obs, dict) or not isinstance(proposta, dict):
         return copy.deepcopy(base)
+    ctx = memoria.get("ultimo_ctx")
+    snap = _salva_stato_strategia(ctx)
     try:
-        return decide(obs, proposta, memoria.get("ultimo_ctx"))
+        return decide(obs, proposta, ctx)
     except Exception:  # noqa: BLE001
+        _ripristina_stato_strategia(ctx, snap)
         return copy.deepcopy(base)

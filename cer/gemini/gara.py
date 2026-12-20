@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -148,7 +149,8 @@ def latenze() -> dict[str, dict[str, float]]:
             if not isinstance(per_livello, dict):
                 continue
             secondi_validi = {str(livello).lower(): float(secondi) for livello, secondi in per_livello.items()
-                              if isinstance(secondi, (int, float))}
+                              if isinstance(secondi, (int, float)) and not isinstance(secondi, bool)
+                              and math.isfinite(secondi) and secondi > 0}
             tabella.setdefault(str(modello), {}).update(secondi_validi)
     except (ValueError, TypeError):
         log.warning("GEMINI_LATENZE non è un JSON valido, uso la tabella in codice")
@@ -165,7 +167,10 @@ def scegli_livello(modello: str, finestra: float, tabella: dict | None = None) -
     massimo = os.environ.get("GEMINI_LIVELLO_MAX", LIVELLO_MAX_PREDEFINITO).strip().lower()
     massimo = massimo if massimo in LIVELLI else LIVELLO_MAX_PREDEFINITO
     latenze_del_modello = tabella.get(modello, {})
-    livelli_sopra_il_base = LIVELLI[LIVELLI.index(base) + 1: LIVELLI.index(massimo) + 1]
+    bi, mi = LIVELLI.index(base), LIVELLI.index(massimo)
+    if mi < bi:
+        return massimo
+    livelli_sopra_il_base = LIVELLI[bi + 1: mi + 1]
     scelto = base
     for livello in livelli_sopra_il_base:
         secondi_p90 = latenze_del_modello.get(livello)
@@ -186,7 +191,7 @@ def piano(lista: list[Candidato], finestra: float) -> list[tuple[Candidato, str]
     base = livello_base()
     tabella = latenze()
     chiamate = [(candidato, scegli_livello(candidato.modello, finestra, tabella)) for candidato in lista]
-    alzati = [candidato for candidato, livello in chiamate if livello != base]
+    alzati = [candidato for candidato, livello in chiamate if LIVELLI.index(livello) > LIVELLI.index(base)]
     riserva = max(0, int(numero_da_env("GEMINI_RISERVA_N", RISERVA_PREDEFINITA)))
     if alzati and riserva:
         # i più veloci al livello base fanno da riserva
@@ -196,7 +201,7 @@ def piano(lista: list[Candidato], finestra: float) -> list[tuple[Candidato, str]
 
 def _cliente(candidato: Candidato) -> genai.Client:
     """Il client del candidato, creato alla prima chiamata e poi riusato."""
-    chiave_del_client = f"{candidato.nome}:{candidato.vertex}"
+    chiave_del_client = f"{candidato.nome}:{candidato.vertex}:{hash(candidato.chiave)}"
     if chiave_del_client not in _client:
         _client[chiave_del_client] = genai.Client(vertexai=bool(candidato.vertex), api_key=candidato.chiave)
     return _client[chiave_del_client]
@@ -310,7 +315,11 @@ async def proponi_gara(testo: str, timeout_s: float, add_usage: Callable | None 
             raise asyncio.TimeoutError(f"nessuna risposta entro {finestra:.1f}s; errori: {errori}")
         raise RuntimeError(f"tutti i candidati falliti: {errori}")
     finally:
-        _cancella_in_corso(rango_della_chiamata)
+        pending = [c for c in rango_della_chiamata if not c.done()]
+        for c in pending:
+            c.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def ripiego(testo: str, timeout_s: float, add_usage: Callable | None = None,

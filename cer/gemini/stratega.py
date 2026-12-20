@@ -23,8 +23,11 @@ from cer import strategia
 from cer.cassa.comune import cassa_eur
 from cer.cassa.previsione import previsione
 from cer.comuni import come_dict, come_lista, numero
+from cer.strategia import decisione as _dec
 from cer.strategia import finale
 from cer.strategia.parametri import PIANI
+
+MOTIVI_USCITA_NOTI = {"offerta_migliore", "insoddisfazione", "trasloco"}
 
 from .consulta import a_cascata, solo_dati
 from .gara import Compito, motivazione
@@ -110,7 +113,9 @@ def _numeri_del_piano(obs: dict, ctx: dict | None, decisione: dict) -> dict:
     info = come_dict(strategia.memoria.get("info"))
     offerte = come_dict(info.get("offerte"))
     pareggio = come_dict(info.get("pareggio"))
-    quote_dopo_il_pareggio = [numero(come_dict(segmento).get("dopo")) for segmento in pareggio.values()]
+    quote_dopo_il_pareggio = [numero(come_dict(segmento).get("dopo") if come_dict(segmento).get("dopo") is not None
+                                     else come_dict(segmento).get("prima"))
+                              for segmento in pareggio.values()]
     quota_media = None
     if quote_dopo_il_pareggio:
         quota_media = round(sum(quote_dopo_il_pareggio) / len(quote_dopo_il_pareggio), 2)
@@ -126,19 +131,23 @@ def _numeri_del_piano(obs: dict, ctx: dict | None, decisione: dict) -> dict:
 
 
 def piani(obs: dict, par: dict | None, ctx: dict | None) -> dict:
-    """Per ogni piano: la decisione del codice e i suoi numeri. Lascia la memoria della strategia sul piano base.
+    """Per ogni piano: la decisione del codice e i suoi numeri. Ripristina memoria e contesto anche in caso di
+    errore.
 
     Ritorna {nome del piano: numeri} per i soli piani ammessi in questo turno (finale.piani_ammessi); un piano
     che non si riesce a calcolare viene saltato."""
     par_di_partenza = dict(par or {})
+    snap = _dec._salva_stato_strategia(ctx)
     calcolati = {}
-    for nome in finale.piani_ammessi(obs, ctx):
-        try:
-            decisione = strategia.decide(obs, {**par_di_partenza, "piano": nome}, ctx)
-            calcolati[nome] = _numeri_del_piano(obs, ctx, decisione)
-        except Exception:  # noqa: BLE001
-            log.exception("stratega: piano %s non calcolato", nome)
-    strategia.decide(obs, par_di_partenza, ctx)   # memoria e contesto tornano sul piano di partenza
+    try:
+        for nome in finale.piani_ammessi(obs, ctx):
+            try:
+                decisione = strategia.decide(obs, {**par_di_partenza, "piano": nome}, ctx)
+                calcolati[nome] = _numeri_del_piano(obs, ctx, decisione)
+            except Exception:  # noqa: BLE001
+                log.exception("stratega: piano %s non calcolato", nome)
+    finally:
+        _dec._ripristina_stato_strategia(ctx, snap)
     return calcolati
 
 
@@ -155,7 +164,9 @@ def atteso_reale(obs: dict, ctx: dict | None) -> dict:
         "offerte_fatte": turno_prima.get("n"), "accettate_attese": turno_prima.get("attese"),
         "accettate": esiti.get("accettata", 0), "rifiutate": esiti.get("rifiutata", 0),
         "entrati": len(come_lista(ultimo_turno.get("entrati"))),
-        "usciti_per_motivo": dict(Counter(str(come_dict(uscito).get("motivo")) for uscito in usciti)),
+        "usciti_per_motivo": dict(Counter(
+            m if (m := str(come_dict(uscito).get("motivo"))) in MOTIVI_USCITA_NOTI else "altro"
+            for uscito in usciti)),
     }
 
 

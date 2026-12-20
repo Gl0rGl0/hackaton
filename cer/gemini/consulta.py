@@ -28,7 +28,8 @@ _runner: InMemoryRunner | None = None  # runner ADK, creato alla prima chiamata 
 
 # --- cosa passa da solo_dati
 CODICE = re.compile(r"[a-z0-9_]{1,40}")   # forma di un codice: minuscole, cifre e trattino basso
-CHIAVI_CON_TESTO = {"id", "fase"}         # le sole chiavi sotto cui una stringa (in forma di codice) può restare
+CHIAVI_CON_TESTO = {"id", "fase", "piano"}  # le sole chiavi sotto cui una stringa (in forma di codice) può restare
+MAX_CHIAVI_DICT = 64
 PROFONDITA_MAX = 6                        # livelli di annidamento tenuti; più giù si scarta
 ELEMENTI_LISTA_MAX = 40                   # di ogni lista si guardano i primi elementi
 DECIMALI = 4                              # cifre decimali dei numeri mandati al modello
@@ -67,7 +68,7 @@ def solo_dati(valore, chiave: str | None = None, profondita: int = 0):
         return [elemento for elemento in puliti if elemento is not None]
     if isinstance(valore, dict):
         pulito = {}
-        for chiave_figlia, figlio in valore.items():
+        for chiave_figlia, figlio in list(valore.items())[:MAX_CHIAVI_DICT]:
             if isinstance(chiave_figlia, str) and CODICE.fullmatch(chiave_figlia):
                 figlio = solo_dati(figlio, chiave_figlia, profondita + 1)
                 if figlio is not None:
@@ -100,7 +101,7 @@ def _altre_cer(obs: dict, cer: dict) -> list[dict]:
     return altre
 
 
-def riassumi(obs: dict) -> dict:
+def riassumi(obs: dict, ctx: dict | None = None) -> dict:
     """Riassunto già calcolato dal codice (strategia.decide deve essere girata su questa osservazione):
     numeri e codici, mai i testi liberi né le serie grezze.
 
@@ -118,7 +119,7 @@ def riassumi(obs: dict) -> dict:
         "cassa_eur": numero(cer.get("cash_cents"), -math.inf) / 100,
         "debito_eur": numero(cer.get("debt_cents")) / 100,
         "fido_eur": come_dict(obs.get("limits")).get("fido_eur"),
-        "budget_disponibile_eur": round(disponibile(obs), 2),
+        "budget_disponibile_eur": round(disponibile(obs, ctx), 2),
         "sociale_minimo_eur": round(sociale_minimo(obs), 2),
         "da_inizio_anno": {voce: da_inizio_anno.get(voce) for voce in VOCI_DA_INIZIO_ANNO},
         "membri_per_tipo": dict(Counter(str(membro.get("type")) for membro in membri)),

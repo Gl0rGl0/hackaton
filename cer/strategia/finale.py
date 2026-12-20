@@ -28,7 +28,7 @@ from cer import campana as modulo_campana
 from cer import config
 from cer.campana import Campana, Voce
 from cer.cassa import fido
-from cer.cassa.comune import cassa_eur, ultimo_turno
+from cer.cassa.comune import cassa_eur, fido_eur, ultimo_turno
 from cer.cassa.previsione import previsione
 from cer.comuni import FASCE, come_dict, come_lista, data, limite, numero
 from cer.listino import base as listino_base
@@ -103,11 +103,12 @@ def rischio_cassa(obs, ctx) -> bool:
         if fido.freno(obs, ctx):
             return True
         oggi = data(come_dict(obs).get("tick_start"))
-        if cassa_eur(obs) - fido.pavimento(ctx, oggi) < RISCHIO_MARGINE_EUR:
+        fido_lim = -fido_eur(obs, ctx)
+        if cassa_eur(obs) - max(fido_lim, fido.pavimento(ctx, oggi)) < RISCHIO_MARGINE_EUR:
             return True
         margine_per_turno = _memoria(ctx).get("margine_saldi") or {}
         tick = int(numero(come_dict(obs).get("tick")))
-        ultimo_margine = [margine_per_turno[turno] for turno in sorted(margine_per_turno) if turno <= tick][-1:]
+        ultimo_margine = [margine_per_turno[turno] for turno in sorted(margine_per_turno) if turno < tick][-1:]
         return bool(ultimo_margine and ultimo_margine[0] < RISCHIO_MARGINE_EUR)
     except Exception:  # noqa: BLE001
         log.exception("finale: rischio di cassa non calcolato")
@@ -215,7 +216,8 @@ def tetti_finale(listino, analisi: Analisi, obs, membri, par, perm_costo, info, 
     cfg = config.da_contesto(ctx)
     oggi = data(obs.get("tick_start"))
     frenato = fido.freno(obs, ctx)
-    sopra_il_pavimento = 0.0 if frenato else max(0.0, cassa_eur(obs) - fido.pavimento(ctx, oggi))
+    fido_lim = -fido_eur(obs, ctx)
+    sopra_il_pavimento = 0.0 if frenato else max(0.0, cassa_eur(obs) - max(fido_lim, fido.pavimento(ctx, oggi)))
     quota_premi = QUOTA_PREMI_COL_FRENO if frenato else cfg.QUOTA_PREMI_MAX
     listino_base.applica_tetti(listino, analisi, obs, membri, par, perm_costo, info, ctx,
                                disponibile_eur=sopra_il_pavimento, quota_max=quota_premi, imprese_sull_anno=True)
@@ -226,11 +228,15 @@ def tetti_finale(listino, analisi: Analisi, obs, membri, par, perm_costo, info, 
         cassa_per_il_pareggio = QUOTA_CASSA_PAREGGIO_INVERNO * sopra_il_pavimento if inverno else 0.0
         spesa_ammessa = max(costo_listino(listino, membri),
                             piano(par)["pareggio"] * entrata_attesa + cassa_per_il_pareggio)
-        pareggio.pareggia(listino, analisi, obs, membri, _permanenza_per_categoria(par), spesa_ammessa, info)
+        pareggio.pareggia(listino, analisi, obs, membri, _permanenza_per_categoria(par), spesa_ammessa, info,
+                          spesa_imprese_max=max(0.0, numero(info.get("spazio_imprese"))))
     rientro(listino, analisi, obs, membri, ctx, info)
     stato_del_turno = stato(ctx)
     stato_del_turno["freno"] = frenato
-    stato_del_turno["premi_giorno"] = costo_listino(listino, membri) / max(analisi.giorni, 1.0)
+    costo = costo_listino(listino, membri)
+    stato_del_turno["premi_giorno"] = costo / max(analisi.giorni, 1.0)
+    stato_del_turno["quota_imm"] = (sum(listino[m["categoria"]]["immissione"][f] * m["immissione"][f]
+                                        for m in membri for f in range(FASCE)) / costo) if costo > EURO_TRASCURABILI else None
     info["freno"] = frenato
 
 
@@ -291,8 +297,12 @@ def _da_togliere(listino, analisi: Analisi, obs, membri, ctx, con_riserva: bool)
     costo = costo_listino(listino, membri)
     if costo <= EURO_TRASCURABILI:
         return 0.0
-    cassa_prevista = previsione(obs, ctx, costo / max(analisi.giorni, 1.0), None, 0.0)
+    costo_imm = sum(listino[m["categoria"]]["immissione"][f] * m["immissione"][f] for m in membri for f in range(FASCE))
+    q_imm = costo_imm / costo
+    soc_prev = sociale_minimo(obs) if (cassa_eur(obs) < 0 or fido.freno(obs, ctx)) else None
+    cassa_prevista = previsione(obs, ctx, costo / max(analisi.giorni, 1.0), soc_prev, 0.0, quota_imm=q_imm)
     saldi = [saldo for saldo in (come_dict(cassa_prevista).get("saldi") or []) if isinstance(saldo, dict)]
+    fido_lim = -fido_eur(obs, ctx)
     margine_peggiore, saldo_peggiore = 0.0, -1
     for indice, saldo in enumerate(saldi):
         if con_riserva:  # margine per l'errore della previsione (misurato fino a 1.500 € a saldo sulla manche 1)
@@ -300,7 +310,7 @@ def _da_togliere(listino, analisi: Analisi, obs, membri, ctx, con_riserva: bool)
         else:
             riserva = -TOLLERANZA_DURA
         cassa_base = numero(saldo.get("base"), -SALDO_MAX_EUR, SALDO_MAX_EUR)
-        margine = cassa_base - fido.pavimento(ctx, data(saldo.get("data"))) - riserva
+        margine = cassa_base - max(fido_lim, fido.pavimento(ctx, data(saldo.get("data")))) - riserva
         if margine < margine_peggiore:
             margine_peggiore, saldo_peggiore = margine, indice
     if saldo_peggiore < 0:
@@ -357,12 +367,13 @@ def sociale_finale(obs, analisi, par, ctx) -> float:
         obiettivo_anno = cfg.QUOTA_SOCIALE_BASE * numero(da_inizio_anno.get("incentivo_maturato"))
         puntuale = max(0.0, obiettivo_anno - numero(da_inizio_anno.get("sociale")))
         # mai sotto il minimo, e oltre il minimo solo con la cassa che supera la riserva
-        sociale_eur = max(minimo, min(puntuale, minimo + max(0.0, cassa - cfg.RISERVA_SOCIALE_EUR)))
+        sociale_eur = max(minimo, min(puntuale, cassa - cfg.RISERVA_SOCIALE_EUR))
         if ultimo_turno(obs, ctx):
             # rabbocco solo se in cassa resta molto (scelta dell'utente del 20/12: sociale fisso al 12% nell'anno)
             margine_rabbocco = max(cfg.SOCIALE_ULTIMO_MARGINE_EUR, RABBOCCO_MARGINE_EUR)
-            sociale_eur = max(sociale_eur, minimo + max(0.0, cassa - margine_rabbocco))
-            cassa_prevista = previsione(obs, ctx, stato(ctx).get("premi_giorno"), sociale_eur, 0.0)
+            sociale_eur = max(sociale_eur, cassa - margine_rabbocco)
+            cassa_prevista = previsione(obs, ctx, stato(ctx).get("premi_giorno"), sociale_eur, 0.0,
+                                        quota_imm=stato(ctx).get("quota_imm"))
             dopo_ultimo_saldo = come_dict(cassa_prevista).get("dopo_ultimo_saldo_base")
             if isinstance(dopo_ultimo_saldo, (int, float)) and dopo_ultimo_saldo < 0:
                 sociale_eur = max(minimo, sociale_eur + dopo_ultimo_saldo)
@@ -378,8 +389,9 @@ def _ricorda_margine_ai_saldi(obs, ctx, saldi) -> None:
     """Salva in memoria il margine più stretto della cassa base prevista sul pavimento: lo legge rischio_cassa
     al turno dopo."""
     try:
+        fido_lim = -fido_eur(obs, ctx)
         margini = [numero(come_dict(saldo).get("base"), -SALDO_MAX_EUR, SALDO_MAX_EUR)
-                   - fido.pavimento(ctx, data(come_dict(saldo).get("data")))
+                   - max(fido_lim, fido.pavimento(ctx, data(come_dict(saldo).get("data"))))
                    for saldo in come_lista(saldi)]
         if margini and isinstance(come_dict(ctx).get("stato"), dict):
             tick = int(numero(obs.get("tick")))
@@ -392,8 +404,11 @@ def budget_finale(obs, analisi: Analisi, par, membri, listino, sociale_eur, perm
     """Costo atteso dei bonus che la cassa regge (scenario atteso sopra il pavimento). Il tetto nominale dello
     scenario peggiore va in ctx["finale"]["budget_peggiore"] (lo usano le offerte e la validazione)."""
     stato_del_turno = stato(ctx)
-    premi_giorno = costo_listino(listino, membri) / max(analisi.giorni, 1.0)
-    margini = fido.margini(obs, ctx, premi_giorno, sociale_eur)
+    costo = costo_listino(listino, membri)
+    premi_giorno = costo / max(analisi.giorni, 1.0)
+    q_imm = (sum(listino[m["categoria"]]["immissione"][f] * m["immissione"][f]
+                 for m in membri for f in range(FASCE)) / costo) if costo > EURO_TRASCURABILI else None
+    margini = fido.margini(obs, ctx, premi_giorno, sociale_eur, quota_imm=q_imm)
     quota_del_piano = piano(par)["budget"]   # un piano può solo spendere meno di quanto regge la cassa
     _ricorda_margine_ai_saldi(obs, ctx, margini.get("saldi"))
     stato_del_turno.update({"budget_atteso": margini["atteso"] * quota_del_piano,
@@ -500,11 +515,15 @@ def _confronto_coi_rivali(turno: _TurnoOfferte, origine, categoria: str, immissi
     miglior concorrente (rapporto_migliore, None se nessuno paga; rapporto resta al valore senza confronto)."""
     if origine is not None:
         cer_di_adesso = turno.concorrenti.get(origine)
-        valore_da_lei = 0.0
+        valore_migliore = max((valore_listino(listino_rivale, categoria, immissione, prelievo)
+                               + permanenza_rivale[categoria] * turno.mesi
+                               for listino_rivale, permanenza_rivale in turno.concorrenti.values()), default=0.0)
         if cer_di_adesso:
             listino_suo, permanenza_sua = cer_di_adesso
             valore_da_lei = (valore_listino(listino_suo, categoria, immissione, prelievo)
                              + permanenza_sua[categoria] * turno.mesi)
+        else:
+            valore_da_lei = valore_migliore
         rapporto = valore_nostro / valore_da_lei if valore_da_lei > EURO_TRASCURABILI else RAPPORTO_SENZA_CONFRONTO
         return rapporto, None
     valore_migliore = max((valore_listino(listino_rivale, categoria, immissione, prelievo)
@@ -658,7 +677,7 @@ def offerte_finale(analisi: Analisi, obs, membri, listino, par, budget, info_lis
             proposte.append(proposta)
     dettagli = {proposta.id: proposta.dettaglio for proposta in proposte}
 
-    budget_con_le_gratis = budget + COSTO_OFFERTA_GRATIS_EUR * len(proposte)   # le gratis non consumano budget
+    budget_con_le_gratis = budget + COSTO_OFFERTA_GRATIS_EUR * sum(1 for d in dettagli.values() if d["gratis"])   # le gratis non consumano budget
     scelti, metodo = _scegli_proposte(proposte, turno, budget_con_le_gratis, max_offerte)
     tenuti, bonus_nominali = _entro_lo_scenario_peggiore(scelti, dettagli, budget_peggiore)
     offerte = [{"candidate_id": id_candidato, "bonus_eur": dettagli[id_candidato]["bonus"]} for id_candidato in tenuti]

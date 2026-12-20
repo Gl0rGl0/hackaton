@@ -83,7 +83,7 @@ class Turno(unittest.TestCase):
     def _gioca(self, finto):
         out = []
         with mock.patch.object(config, "C", FINALE), mock.patch.object(stratega, "a_cascata", finto), \
-                mock.patch.object(cadenza, "motivo_chiamata", lambda obs: "prova"), \
+                mock.patch.object(cadenza, "motivo_chiamata", lambda obs, ctx=None: "prova"), \
                 mock.patch.object(self.agente, "tempo_gemini", lambda obs=None: 20.0):
             for obs in _osservazioni():
                 d = asyncio.run(self.agente.decide(obs))

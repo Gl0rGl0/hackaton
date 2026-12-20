@@ -63,7 +63,9 @@ def _limite(obs: dict, ctx: dict, chiave: str, default):
 
 def _contesto_valore(obs: dict, ctx: dict) -> dict:
     """Il poco che serve a valore.tipico per contare il valore in avanti dal turno corrente."""
-    return {"match_start": ctx.get("match_start"), "tick_start": obs.get("tick_start")}
+    return {"match_start": ctx.get("match_start"), "tick_start": obs.get("tick_start"),
+            "tick": obs.get("tick"), "n_ticks": obs.get("n_ticks"),
+            "tick_days": come_dict(obs.get("forecast")).get("giorni")}
 
 
 def _valore_tipico_eur(tipo: str, obs: dict, ctx: dict) -> float:
@@ -117,13 +119,20 @@ def _ingressi_spontanei(obs: dict, ctx: dict, tick: int, tipi: set) -> dict:
 def _adatta_contatti(memoria: dict, tipo: str, contatti_usati: int, costo_per_ingresso: float,
                      soglia_eur: float) -> None:
     """Scala la prossima campagna del tipo sul costo per ingresso misurato: sotto la soglia contatti raddoppiati,
-    fino al doppio della soglia dimezzati, oltre il tipo si spegne."""
+    fino al doppio della soglia dimezzati (spento se scende sotto CONTATTI_MIN), oltre il tipo si spegne."""
     contatti = memoria["contatti"].get(tipo, contatti_usati)
     if costo_per_ingresso < soglia_eur:
         memoria["contatti"][tipo] = contatti * FATTORE_SCALA_CONTATTI
     elif costo_per_ingresso < MULTIPLO_SOGLIA_SPEGNE * soglia_eur:
-        memoria["contatti"][tipo] = max(1, contatti // FATTORE_SCALA_CONTATTI)
+        nuovo = contatti // FATTORE_SCALA_CONTATTI
+        if nuovo < CONTATTI_MIN:
+            memoria["contatti"].pop(tipo, None)
+            if tipo not in memoria["spenti"]:
+                memoria["spenti"].append(tipo)
+        else:
+            memoria["contatti"][tipo] = nuovo
     else:
+        memoria["contatti"].pop(tipo, None)
         if tipo not in memoria["spenti"]:
             memoria["spenti"].append(tipo)
 
@@ -149,14 +158,15 @@ def _misura(obs: dict, memoria: dict, tick: int, tipi: set, ctx: dict) -> None:
             del storico_spontanei[:-TURNI_SPONTANEI_IN_MEDIA]
 
     # i tipi con campagna: ingressi in più rispetto al fondo, e quanto è costato ognuno
+    eseguite = {come_dict(x).get("tipo") for x in come_lista(ultimo_turno.get("campagne")) if isinstance(x, dict)}
     for tipo, campagna in campagna_per_tipo.items():
+        if tipo not in eseguite:
+            continue   # nessuna conferma per questo tipo nel turno prima: si resta alla sonda
         storico_spontanei = memoria["spontanei"].get(tipo, [])
         ingressi_di_fondo = sum(storico_spontanei) / max(len(storico_spontanei), 1)
         ingressi_in_piu = spontanei.get(tipo, 0) - ingressi_di_fondo
         costo_eur = campagna["contatti"] * campagna["puntata_eur"]
         soglia_eur = SOGLIA_FISSA_EUR + SOGLIA_QUOTA_VALORE * _valore_tipico_eur(tipo, obs, ctx)
-        if not come_lista(ultimo_turno.get("campagne")) and ingressi_in_piu <= 0:
-            continue   # nessuna informazione: si resta alla sonda
         costo_per_ingresso = costo_eur / ingressi_in_piu if ingressi_in_piu > 0 else float("inf")
         _adatta_contatti(memoria, tipo, campagna["contatti"], costo_per_ingresso, soglia_eur)
 
@@ -229,13 +239,15 @@ def _campagne_entro_i_limiti(memoria: dict, tipi_scelti: list[str], max_contatti
     non arriva a CONTATTI_MIN."""
     campagne, contatti_usati, spesa_eur = [], 0, 0.0
     for tipo in tipi_scelti:
-        contatti = int(memoria["contatti"].get(tipo, CONTATTI_SONDA))
-        contatti = min(contatti, max_contatti - contatti_usati,
-                       int((spesa_max_eur - spesa_eur) / puntata_eur) if puntata_eur > 0 else 0)
-        if contatti < CONTATTI_MIN:
+        target = int(memoria["contatti"].get(tipo, CONTATTI_SONDA))
+        cap_ora = min(max_contatti - contatti_usati,
+                      int((spesa_max_eur - spesa_eur) / puntata_eur) if puntata_eur > 0 else 0)
+        if cap_ora < CONTATTI_MIN:
             break
+        contatti = min(target, cap_ora)
+        if contatti < CONTATTI_MIN:
+            continue
         campagne.append({"tipo": tipo, "contatti": contatti, "puntata_eur": puntata_eur})
-        memoria["contatti"].setdefault(tipo, contatti)
         contatti_usati += contatti
         spesa_eur += contatti * puntata_eur
     return campagne

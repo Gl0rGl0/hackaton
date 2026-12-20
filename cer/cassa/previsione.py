@@ -63,7 +63,7 @@ def _tassi(obs: dict, ctx: dict) -> dict:
     cer = come_dict(obs.get("cer"))
     da_inizio_anno = come_dict(cer.get("year_to_date"))
     chiave = (obs.get("tick"), len(come_lista(cer.get("members"))),
-              numero(da_inizio_anno.get("incentivo_maturato")))
+              numero(da_inizio_anno.get("incentivo_maturato")), str(cer.get("listino")))
     in_cache = memoria.get("tassi_cache")
     if isinstance(in_cache, dict) and in_cache.get("chiave") == chiave:
         return in_cache["v"]
@@ -100,7 +100,7 @@ def _aggiorna_storia(obs: dict, ctx: dict) -> None:
     Si aggiorna una volta sola per turno, anche se la previsione viene rifatta più volte."""
     memoria = stato(ctx)
     tick = obs.get("tick")
-    if not isinstance(tick, int) or memoria.get("ultimo_tick") == tick:
+    if not isinstance(tick, int) or isinstance(tick, bool) or memoria.get("ultimo_tick") == tick:
         return
     memoria["ultimo_tick"] = tick
     memoria.setdefault("visto_dal", tick)
@@ -138,7 +138,7 @@ def _tasso_giorno(ctx: dict, giorno: date, inizio_turno: date, tassi_attuali: di
 
 
 def previsione(obs: dict, ctx: dict, premi_giorno: float | None = None, sociale_turno: float | None = None,
-               nuovi_bonus: float = 0.0) -> dict:
+               nuovi_bonus: float = 0.0, quota_imm: float | None = None) -> dict:
     """Prossimi tre saldi mensili in due scenari.
     {"saldi": [{"data": "AAAA-MM-GG", "tick": t, "base": cassa_eur_dopo, "prudente": cassa_eur_dopo,
                 "acconto": eur, "premi": eur, "rate": eur, "gestione": eur, "permanenza": eur, "pavimento": eur}],
@@ -149,7 +149,7 @@ def previsione(obs: dict, ctx: dict, premi_giorno: float | None = None, sociale_
     Non solleva mai: se manca la data del turno o il calendario, o se qualcosa si rompe, ritorna {}."""
     try:
         return _previsione(obs if isinstance(obs, dict) else {}, ctx if isinstance(ctx, dict) else {},
-                           premi_giorno, sociale_turno, nuovi_bonus)
+                           premi_giorno, sociale_turno, nuovi_bonus, quota_imm)
     except Exception:  # noqa: BLE001
         log.exception("cassa: previsione fallita")
         return {}
@@ -237,12 +237,14 @@ def _rate_nuove_al_saldo(nuovi_bonus, numero_saldo: int) -> float:
 
 
 def _ipotesi(cfg: config.Config, obs: dict, ctx: dict, inizio_turno: date, premi_giorno, sociale_turno,
-             nuovi_bonus) -> _Ipotesi:
+             nuovi_bonus, quota_imm: float | None = None) -> _Ipotesi:
     """Legge dall'osservazione e dalla memoria di cassa tutte le ipotesi della previsione."""
     cer = come_dict(obs.get("cer"))
     tassi_misurati = _tassi(obs, ctx)
     tassi = dict(tassi_misurati)
     tassi["premi_giorno"] = _premi_giorno_previsti(cfg, ctx, inizio_turno, tassi_misurati, premi_giorno)
+    if quota_imm is not None:
+        tassi["quota_imm"] = numero(quota_imm, 0.0, 1.0, QUOTA_IMMISSIONE_DEFAULT)
 
     membri = [membro for membro in come_lista(cer.get("members")) if isinstance(membro, dict)]
     permanenza_mese_eur = _permanenza_mese(cer, membri)
@@ -256,9 +258,20 @@ def _ipotesi(cfg: config.Config, obs: dict, ctx: dict, inizio_turno: date, premi
     movimenti = come_dict(esito_ultimo_turno.get("movimenti_cents"))
     tick = int(numero(obs.get("tick"), 0, TICK_MAX))
     visto_dal = int(numero(memoria.get("visto_dal"), 0, TICK_MAX, tick))
-    storia_incompleta = tick - visto_dal < TURNI_STORIA_INCOMPLETA and tick > 1
-    if storia_incompleta and movimenti.get("rata_bonus") is not None and not bonus_per_membro:
-        _aggiungi_rate_stimate(rate_per_mese, inizio_turno, movimenti.get("rata_bonus"))
+    storia_incompleta = tick - visto_dal < TURNI_STORIA_INCOMPLETA and visto_dal > 1
+    if storia_incompleta and movimenti.get("rata_bonus") is not None and not memoria.get("bonus_pre_riavvio"):
+        rata_eur = abs(numero(movimenti.get("rata_bonus"), -RATA_MAX_CENTS, RATA_MAX_CENTS)) / 100
+        prev_m = inizio_turno.replace(day=1) - timedelta(days=1)
+        coperto = rate_per_mese.get((prev_m.year, prev_m.month), 0.0)
+        residuo = max(0.0, rata_eur - coperto)
+        if residuo > 0:
+            memoria["bonus_pre_riavvio"] = (inizio_turno.year, inizio_turno.month, residuo)
+    pre_r = memoria.get("bonus_pre_riavvio")
+    if isinstance(pre_r, tuple) and len(pre_r) == 3:
+        py, pm, pr = pre_r
+        for k, f in enumerate((2 / 3, 1 / 3)):
+            y, mm = divmod(pm - 1 + k, 12)
+            rate_per_mese[(py + y, mm + 1)] = rate_per_mese.get((py + y, mm + 1), 0.0) + pr * f
     ingressi_spontanei = sum(1 for entrato in come_lista(esito_ultimo_turno.get("entrati"))
                              if numero(come_dict(entrato).get("bonus_eur")) <= 0)
 
@@ -321,7 +334,7 @@ def _saldi_previsti(cfg: config.Config, ctx: dict, turni: list[tuple[int, date, 
             sociale_eur = numero(ipotesi.sociale_turno)
         else:
             sociale_eur = cfg.QUOTA_SOCIALE_BASE * inc_giorno * giorni_turno
-        quote_ingresso = cfg.QUOTA_INGRESSO_EUR * ipotesi.ingressi_spontanei
+        quote_ingresso = cfg.QUOTA_INGRESSO_EUR * ipotesi.ingressi_spontanei if turno_corrente else 0.0
         cassa_base += quote_ingresso - sociale_eur
         # sotto stress il sociale futuro scende al minimo legale (è quello che fa il semaforo arancione)
         sociale_minimo_futuro = (MARGINE_SOCIALE_LEGALE * QUOTA_SOCIALE_LEGALE * inc_giorno * giorni_turno
@@ -363,7 +376,8 @@ def _cassa_dopo_ultimo_saldo(saldi: list[dict], turni: list[tuple[int, date, dat
     return None
 
 
-def _previsione(obs: dict, ctx: dict, premi_giorno, sociale_turno, nuovi_bonus) -> dict:
+def _previsione(obs: dict, ctx: dict, premi_giorno, sociale_turno, nuovi_bonus,
+                quota_imm: float | None = None) -> dict:
     """La previsione vera e propria (può sollevare: `previsione` la protegge)."""
     cfg = config.da_contesto(ctx)
     _aggiorna_storia(obs, ctx)
@@ -371,7 +385,7 @@ def _previsione(obs: dict, ctx: dict, premi_giorno, sociale_turno, nuovi_bonus) 
     turni = calendario(obs, ctx)
     if inizio_turno is None or not turni:
         return {}
-    ipotesi = _ipotesi(cfg, obs, ctx, inizio_turno, premi_giorno, sociale_turno, nuovi_bonus)
+    ipotesi = _ipotesi(cfg, obs, ctx, inizio_turno, premi_giorno, sociale_turno, nuovi_bonus, quota_imm)
     saldi = _saldi_previsti(cfg, ctx, turni, ipotesi)
 
     inc_giorno = ipotesi.tassi["inc_giorno"]
@@ -379,6 +393,9 @@ def _previsione(obs: dict, ctx: dict, premi_giorno, sociale_turno, nuovi_bonus) 
     saldo_nel_mese_corrente = bool(saldi) and saldi[0]["data"][:7] == inizio_turno.isoformat()[:7]
     if saldo_nel_mese_corrente:
         acconto_mese = saldi[0]["acconto"]
+    elif saldi:
+        rapporto_sole = _stagione(inizio_turno, cfg.STAGIONE_AMPIEZZA) / ipotesi.stagione_riferimento
+        acconto_mese *= min(FATTORE_STAGIONE_MAX, max(FATTORE_STAGIONE_MIN, rapporto_sole))
     return {
         "saldi": saldi,
         "minima_base": round(min([ipotesi.cassa_eur] + [saldo["base"] for saldo in saldi]), 2),

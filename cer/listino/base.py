@@ -192,14 +192,15 @@ def _scala(listino, categoria: str, fattore: float) -> None:
 
 
 def _applica_tetto_di_spesa(listino, obs, membri, par, costo_permanenza: float, info: dict, entrata_attesa: float,
-                            disponibile_eur: float | None, quota_max: float | None) -> None:
+                            disponibile_eur: float | None, quota_max: float | None,
+                            ctx: dict | None = None) -> None:
     """Se il listino costa più del tetto del turno, tutti i prezzi scendono in proporzione. Il tetto è il minore
     fra una quota dell'incentivo atteso e l'entrata che resta dopo la permanenza più una parte della cassa."""
     aggressivita = par["aggressivita"]
     quota_incentivo = QUOTA_INCENTIVO_BASE + QUOTA_INCENTIVO_PER_AGGRESSIVITA * aggressivita
     if quota_max is not None:
         quota_incentivo = min(quota_incentivo, quota_max)
-    oltre_l_entrata = max(0.0, disponibile(obs) if disponibile_eur is None else disponibile_eur)
+    oltre_l_entrata = max(0.0, disponibile(obs, ctx) if disponibile_eur is None else disponibile_eur)
     cassa_del_turno = oltre_l_entrata * (QUOTA_CASSA_BASE + QUOTA_CASSA_PER_AGGRESSIVITA * aggressivita)
     tetto = max(0.0, min(quota_incentivo * entrata_attesa, entrata_attesa - costo_permanenza + cassa_del_turno))
     costo = costo_listino(listino, membri)
@@ -236,7 +237,7 @@ def _applica_tetto_imprese(listino, analisi: Analisi, obs, membri, info: dict, e
         tetto_anno = _tetto_premi_imprese(incentivo_anno, immessa_kwh, condivisa_kwh)
         spazio_anno = TETTO_IMPRESE_SICUREZZA * tetto_anno - numero(da_inizio_anno.get("pagato_imprese"))
         if spazio_anno > 0:
-            spazio = max(spazio, SPAZIO_IMPRESE_SU_MEDIA_MAX * spazio_anno / turni_rimasti)
+            spazio = max(spazio, min(spazio_anno, SPAZIO_IMPRESE_SU_MEDIA_MAX * spazio_anno / turni_rimasti))
         else:
             spazio = min(spazio, 0.0)
     costo_imprese = costo_listino(listino, membri, "impresa")
@@ -255,5 +256,5 @@ def applica_tetti(listino, analisi: Analisi, obs, membri, par, perm_costo, info,
     tetto alla quota dell'incentivo atteso girata ai membri (default: nessuno oltre 0,6 + 0,25 × aggressività);
     imprese_sull_anno: lo spazio delle imprese si conta sull'incentivo proiettato a fine anno (manche finale)."""
     entrata_attesa = analisi.entrata_attesa()
-    _applica_tetto_di_spesa(listino, obs, membri, par, perm_costo, info, entrata_attesa, disponibile_eur, quota_max)
+    _applica_tetto_di_spesa(listino, obs, membri, par, perm_costo, info, entrata_attesa, disponibile_eur, quota_max, ctx)
     _applica_tetto_imprese(listino, analisi, obs, membri, info, entrata_attesa, imprese_sull_anno)

@@ -59,8 +59,11 @@ def _ricomincia_se_cambia_partita(obs: dict) -> None:
     """Alla prima osservazione di una partita nuova la memoria si svuota e si lega al nuovo match_id."""
     match_id = obs.get("match_id") if isinstance(obs, dict) else None
     if _stato.get("match_id") != match_id:
+        e_cartella = _stato.get("E_cartella")
         _stato.clear()
         _stato["match_id"] = match_id
+        if e_cartella is not None:
+            _stato["E_cartella"] = e_cartella
 
 
 def _aggiungi_lettura(ctx: dict, obs: dict, cfg: config.Config) -> None:

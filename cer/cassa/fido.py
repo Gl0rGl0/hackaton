@@ -96,25 +96,27 @@ def _margini_per_scadenza(obs: dict, ctx: dict, saldi: list) -> tuple[list[float
     cassa di quel saldo, diviso per la frazione, dice quanto bonus nominale regge."""
     oggi = data(obs.get("tick_start"))
     cassa_oggi = cassa_eur(obs)
+    fido_lim = -fido_eur(obs, ctx)
     # i bonus si pagano solo ai saldi: oggi basta non essere sotto
-    margini_attesi = [cassa_oggi - pavimento(ctx, oggi)]
-    margini_peggiori = [cassa_oggi - peggiore(ctx, oggi)]
+    margini_attesi = [cassa_oggi - max(fido_lim, pavimento(ctx, oggi))]
+    margini_peggiori = [cassa_oggi - max(fido_lim, peggiore(ctx, oggi))]
     for numero_saldo, saldo in enumerate(saldi[:RATE_BONUS], start=1):
         giorno_saldo = data(saldo.get("data"))
         frazione_pagata = min(numero_saldo, RATE_BONUS) / RATE_BONUS
         cassa_base = numero(saldo.get("base"), -SALDO_LETTO_MAX_EUR, SALDO_LETTO_MAX_EUR)
-        margini_attesi.append((cassa_base - pavimento(ctx, giorno_saldo)) / frazione_pagata)
+        margini_attesi.append((cassa_base - max(fido_lim, pavimento(ctx, giorno_saldo))) / frazione_pagata)
         cassa_prudente = numero(saldo.get("prudente"), -SALDO_LETTO_MAX_EUR, SALDO_LETTO_MAX_EUR)
-        margini_peggiori.append((cassa_prudente - peggiore(ctx, giorno_saldo)) / frazione_pagata)
+        margini_peggiori.append((cassa_prudente - max(fido_lim, peggiore(ctx, giorno_saldo))) / frazione_pagata)
     return margini_attesi, margini_peggiori
 
 
-def margini(obs: dict, ctx, premi_giorno: float | None, sociale_turno: float | None) -> dict:
+def margini(obs: dict, ctx, premi_giorno: float | None, sociale_turno: float | None,
+            quota_imm: float | None = None) -> dict:
     """Quanto bonus nominale si può ancora impegnare in questo turno.
     {"atteso": eur di costo atteso (bonus × min(1, p+0,2)), "peggiore": eur nominali (tutti accettano, acconto
      −30%), "saldi": [...], "freno": bool}. Le rate di un bonus pesano 1/3, 2/3, 3/3 sui primi tre saldi.
 
-    Col freno tirato, o se il conto fallisce, i margini restano a zero."""
+    Col freno tirato, se mancano i saldi, o se il conto fallisce, i margini restano a zero."""
     esito = {"atteso": 0.0, "peggiore": 0.0, "saldi": [], "freno": True}
     try:
         obs = obs if isinstance(obs, dict) else {}
@@ -122,8 +124,10 @@ def margini(obs: dict, ctx, premi_giorno: float | None, sociale_turno: float | N
         esito["freno"] = freno(obs, ctx)
         if esito["freno"]:
             return esito
-        previsione_saldi = previsione(obs, ctx, premi_giorno, sociale_turno, 0.0)
+        previsione_saldi = previsione(obs, ctx, premi_giorno, sociale_turno, 0.0, quota_imm=quota_imm)
         saldi = come_lista(come_dict(previsione_saldi).get("saldi"))
+        if not saldi:
+            return esito
         margini_attesi, margini_peggiori = _margini_per_scadenza(obs, ctx, saldi)
         esito.update({
             "atteso": round(max(0.0, min(margini_attesi)), 2),

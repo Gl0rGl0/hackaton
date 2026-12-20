@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 
-from cer.comuni import FASCE, come_dict, limite, numero
+from cer.comuni import FASCE, come_dict, data, limite, numero
 from cer.mercato import (GIORNI_MESE, LISTINO_MAX_DEFAULT, candidati_puliti, cer_di_origine, costo_listino,
                          energia_candidato, listini_concorrenti, profili_tipo, solare_per_stimare_candidati,
                          valore_listino)
@@ -100,10 +100,14 @@ def _clienti_del_segmento(segmento: Segmento, analisi: Analisi, obs: dict, membr
     solare = solare_per_stimare_candidati(obs, analisi)
     forme_consumo = profili_tipo(analisi, membri)
     gia_membri = {membro["id"] for membro in membri}
+    inizio = data(obs.get("tick_start"))
     for candidato in candidati_puliti(obs):
         if candidato["id"] in gia_membri or candidato["tipo"] not in segmento.tipi:
             continue
         if candidato["categoria"] != categoria:
+            continue
+        libero = data(candidato.get("libero_dal"))
+        if libero and inizio and libero > inizio:
             continue
         immissione, prelievo = energia_candidato(candidato, analisi, solare, forme_consumo)
         peso = sum(immissione) + sum(prelievo)
@@ -165,7 +169,7 @@ def _livello_piu_alto(accettabile: Callable[[float], bool], massimo: float) -> f
 
 def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, membri: list,
                        clienti: list[_Cliente], permanenza_nostra: float, mesi: float, listino_max: float,
-                       spesa_max: float) -> dict:
+                       spesa_max: float, spesa_imprese_max: float | None = None) -> dict:
     """Alza sul posto il canale del segmento al livello scelto e ritorna l'esito per il diario: la quota alla
     pari "prima", e se si è mosso qualcosa il "livello" e la quota "dopo"; "tetto" se non c'era spazio per alzare."""
     categoria, canale = segmento.categoria, segmento.canale
@@ -180,12 +184,20 @@ def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, memb
         return {"prima": round(quota_prima, 2), "tetto": True}
 
     def entro_la_spesa(livello: float) -> bool:
-        return costo_listino(_con_livello(listino, segmento, livello, tetti_fascia), membri) <= spesa_max
+        prova = _con_livello(listino, segmento, livello, tetti_fascia)
+        if costo_listino(prova, membri) > spesa_max:
+            return False
+        return (spesa_imprese_max is None or categoria != "impresa"
+                or costo_listino(prova, membri, "impresa") <= spesa_imprese_max)
 
     def raggiunge_obiettivo_entro_la_spesa(livello: float) -> bool:
         prova = _con_livello(listino, segmento, livello, tetti_fascia)
-        return (_quota_alla_pari(prova, categoria, clienti, permanenza_nostra, mesi) >= QUOTA_OBIETTIVO
-                and costo_listino(prova, membri) <= spesa_max)
+        if costo_listino(prova, membri) > spesa_max:
+            return False
+        if (spesa_imprese_max is not None and categoria == "impresa"
+                and costo_listino(prova, membri, "impresa") > spesa_imprese_max):
+            return False
+        return _quota_alla_pari(prova, categoria, clienti, permanenza_nostra, mesi) >= QUOTA_OBIETTIVO
 
     # il livello più basso che raggiunge l'obiettivo, entro la spesa
     livello = _livello_piu_basso(raggiunge_obiettivo_entro_la_spesa, livello_massimo)
@@ -199,10 +211,10 @@ def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, memb
 
 
 def pareggia(listino: dict, analisi: Analisi, obs: dict, membri: list, perm: dict, spesa_max: float,
-             info: dict) -> None:
+             info: dict, spesa_imprese_max: float | None = None) -> None:
     """Modifica il listino sul posto e scrive l'esito in info["pareggio"].
     perm: la nostra permanenza {categoria: €/mese}; spesa_max: costo del listino ammesso per il turno (sui
-    membri attuali)."""
+    membri attuali); spesa_imprese_max: tetto opzionale per la categoria impresa (regola del 55%)."""
     try:
         listino_max = numero(limite(obs, "listino_max_eur_kwh", LISTINO_MAX_DEFAULT))
         nostro_id = come_dict(obs.get("cer")).get("id")
@@ -218,7 +230,8 @@ def pareggia(listino: dict, analisi: Analisi, obs: dict, membri: list, perm: dic
             if not clienti:
                 continue
             esito[segmento.nome] = _pareggia_segmento(listino, segmento, analisi, membri, clienti,
-                                                      perm.get(segmento.categoria, 0.0), mesi, listino_max, spesa_max)
+                                                      perm.get(segmento.categoria, 0.0), mesi, listino_max, spesa_max,
+                                                      spesa_imprese_max)
         if esito:
             info["pareggio"] = esito
     except Exception:  # noqa: BLE001

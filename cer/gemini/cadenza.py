@@ -91,19 +91,19 @@ def _variazione_massima(premi: dict[str, float], premi_prima: dict[str, float]) 
     return max(variazioni, default=0.0)
 
 
-def motivo_chiamata(obs: dict) -> str | None:
+def motivo_chiamata(obs: dict, ctx: dict | None = None) -> str | None:
     """Il motivo per chiamare Gemini in questo turno, oppure None (si riusano i parametri precedenti).
 
     I controlli sono in quest'ordine e vale il primo che scatta: primo turno, ultimi turni, cadenza, uscite,
-    cassa, listino di un concorrente, nuovi eventi previsti. I premi dei concorrenti e gli eventi di questo
-    turno si ricordano sempre, anche quando si esce prima: al turno dopo servono per il confronto."""
+    cassa, listino di un concorrente, nuovi eventi previsti. I premi dei concorrenti, gli eventi e lo stato del
+    freno vengono salvati come pendenti e confermati da ricorda()."""
     stato = _stato.setdefault(str(obs.get("match_id")), {})
     tick = int(numero(obs.get("tick")))
-    turni_totali = int(numero(obs.get("n_ticks")))
+    turni_totali = int(numero(obs.get("n_ticks") or come_dict(come_dict(ctx).get("match_start")).get("n_ticks")))
     cer = come_dict(obs.get("cer"))
     premi, eventi = _premi_concorrenti(obs), _firma_eventi(obs)
     premi_prima, eventi_prima = stato.get("premi"), stato.get("eventi")
-    stato["premi"], stato["eventi"] = premi, eventi
+    stato["premi_pendente"], stato["eventi_pendente"] = premi, eventi
 
     ultimo_tick_chiamato = stato.get("ultimo_tick")
     if ultimo_tick_chiamato is None or "parametri" not in stato:
@@ -116,9 +116,23 @@ def motivo_chiamata(obs: dict) -> str | None:
     membri = len(come_lista(cer.get("members")))
     if _troppi_usciti(usciti, membri):
         return f"usciti {usciti}"
-    if disponibile(obs) < numero_da_env("LLM_CASSA_EUR", CASSA_MINIMA_EUR):
+    from cer import config
+    if config.da_contesto(ctx).finale:
+        from cer.cassa import fido
+        from cer.cassa.comune import cassa_eur, fido_eur
+        frenato = fido.freno(obs, ctx)
+        frenato_prima = stato.get("frenato")
+        stato["frenato_pendente"] = frenato
+        if frenato:
+            if frenato_prima is False:
+                return "freno attivato"
+        elif cassa_eur(obs) + fido_eur(obs, ctx) < numero_da_env("LLM_CASSA_EUR", CASSA_MINIMA_EUR):
+            return "cassa vicina al fido"
+    elif disponibile(obs, ctx) < numero_da_env("LLM_CASSA_EUR", CASSA_MINIMA_EUR):
         return "cassa vicina al fido"
-    if premi_prima:
+    if premi_prima is not None:
+        if set(premi) != set(premi_prima):
+            return "concorrenti cambiati"
         variazione = _variazione_massima(premi, premi_prima)
         if variazione >= numero_da_env("LLM_LISTINO_DELTA", VARIAZIONE_LISTINO_EUR_KWH):
             return f"concorrente ha cambiato listino ({variazione:+.3f})"
@@ -133,6 +147,10 @@ def ricorda(obs: dict, parametri: dict) -> None:
     stato = _stato.setdefault(str(obs.get("match_id")), {})
     stato["ultimo_tick"] = int(numero(obs.get("tick")))
     stato["parametri"] = {chiave: valore for chiave, valore in parametri.items() if not str(chiave).startswith("_")}
+    for k in ("premi", "eventi", "frenato"):
+        kp = f"{k}_pendente"
+        if kp in stato:
+            stato[k] = stato.pop(kp)
 
 
 def ultimi_parametri(obs: dict) -> dict | None:
