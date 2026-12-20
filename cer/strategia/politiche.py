@@ -152,8 +152,19 @@ def _finale() -> Politiche:
     )
 
 
+def _aggressiva() -> Politiche:
+    """La finale con tetti, pareggio e offerte di cer/strategia/aggressiva.py (branch what-if)."""
+    import dataclasses
+    from cer.strategia import aggressiva
+    return dataclasses.replace(_finale(), tetti_spesa=aggressiva.tetti_aggressiva,
+                               offerte=aggressiva.offerte_aggressiva, nome="aggressiva")
+
+
 def politiche_da_config(cfg: config.Config) -> Politiche:
-    """Le politiche scelte da STRATEGIA=finale, altrimenti dagli interruttori USA_* (tutti spenti = MANCHE_1)."""
+    """Le politiche scelte da STRATEGIA=aggressiva o finale, altrimenti dagli interruttori USA_* (tutti spenti =
+    MANCHE_1)."""
+    if cfg.aggressiva:
+        return _aggressiva()
     if cfg.finale:
         return _finale()
     return Politiche(

@@ -54,10 +54,16 @@ def decide(obs: dict, par: dict | None = None, ctx: dict | None = None) -> dict:
     memoria["ultimo_ctx"] = ctx
     if cfg.finale:
         from cer.strategia import finale
-        # il piano dello stratega resta entro i vincoli dell'utente (apertura aggressiva)
-        par = finale.vincola_piano(par, obs, ctx)
-        # marginali mediati sugli ultimi turni e premio minimo sul prelievo 8-16 dall'apertura
-        analisi = finale.marginali(analisi, obs, ctx)
+        if cfg.aggressiva:
+            from cer.strategia import aggressiva
+            # piano "presa" sempre, permanenza sopra il miglior rivale, prelievo 8-16 premiato dal primo turno
+            par = aggressiva.parametri(par, obs, ctx)
+            analisi = aggressiva.marginali(analisi, obs, ctx)
+        else:
+            # il piano dello stratega resta entro i vincoli dell'utente (apertura aggressiva)
+            par = finale.vincola_piano(par, obs, ctx)
+            # marginali mediati sugli ultimi turni e premio minimo sul prelievo 8-16 dall'apertura
+            analisi = finale.marginali(analisi, obs, ctx)
     membri = membri_attesi(analisi, obs, ctx)
 
     listino, info = costruisci_listino(analisi, obs, membri, par, ctx)

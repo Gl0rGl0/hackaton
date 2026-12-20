@@ -21,7 +21,22 @@ PREFISSO_INTERRUTTORE = "USA_"
 # Testi che nel .env accendono un interruttore (maiuscole e spazi attorno non contano); ogni altro lo spegne.
 VALORI_ACCESO = ("1", "true", "si", "sì", "yes", "on")
 # Valori di STRATEGIA che non usano gli interruttori: con questi `carica` li spegne tutti.
-STRATEGIE_SENZA_INTERRUTTORI = ("manche1", "manche-1", "manche_1", "finale")
+STRATEGIE_SENZA_INTERRUTTORI = ("manche1", "manche-1", "manche_1", "finale", "aggressiva")
+# Strategie che usano tutta l'infrastruttura della finale (contesto, validazione, stratega, fido).
+STRATEGIE_FINALE = ("finale", "aggressiva")
+# STRATEGIA=aggressiva (branch what-if, dopo la challenge): valori che cambiano rispetto alla finale, usati per i
+# campi che il .env non imposta. Fido usato fino a ottobre, freno solo vicino al limite, premi fino al 90%
+# dell'incentivo atteso, bonus alti alle aziende tutto l'anno (manche 1).
+PRESET_AGGRESSIVA = {
+    "FIDO_PAVIMENTI": "05-31:-4500,08-31:-3500,09-30:-2500,10-31:-1000",
+    "FIDO_PEGGIORE_EUR": 6500.0,
+    "FRENO_CASSA_EUR": 6200.0,
+    "FRENO_DOPO": "10-31",
+    "QUOTA_PREMI_MAX": 0.9,
+    "BONUS_INDUSTRIA_EUR": 290.0,
+    "BONUS_AZIENDA_EUR": 250.0,
+    "BONUS_FAMIGLIA_EUR": 20.0,
+}
 
 
 def _decimale_da_env(nome: str, default: float) -> float:
@@ -73,7 +88,7 @@ class Config:
     USA_ANTITRAPPOLA: bool = False
 
     # ---- strategia della manche finale (piano-manche-finale.md). "" = interruttori USA_* come prima ----
-    STRATEGIA: str = ""                     # "finale" | "manche1" | "" (interruttori)
+    STRATEGIA: str = ""                     # "finale" | "aggressiva" | "manche1" | "" (interruttori)
 
     # ---- valori (sezione 10 del piano) ----
     # Ponte di inizio anno: fino a PONTE_FINO_AL la cassa può scendere a −PONTE_FIDO_INIZIO_EUR.
@@ -140,8 +155,14 @@ class Config:
 
     @property
     def finale(self) -> bool:
-        """True con STRATEGIA=finale: valgono le politiche della manche finale, non gli interruttori."""
-        return self.STRATEGIA.strip().lower() == "finale"
+        """True con STRATEGIA=finale o aggressiva: vale l'infrastruttura della manche finale (contesto, fido,
+        validazione, stratega), non gli interruttori."""
+        return self.STRATEGIA.strip().lower() in STRATEGIE_FINALE
+
+    @property
+    def aggressiva(self) -> bool:
+        """True con STRATEGIA=aggressiva: le politiche di cer/strategia/aggressiva.py sopra quelle della finale."""
+        return self.STRATEGIA.strip().lower() == "aggressiva"
 
     @property
     def tutto_spento(self) -> bool:
@@ -166,6 +187,8 @@ def carica() -> Config:
             valori[campo.name] = _testo_da_env(campo.name, campo.default)
         else:
             valori[campo.name] = _decimale_da_env(campo.name, campo.default)
+    if str(valori.get("STRATEGIA", "")).lower() == "aggressiva":
+        valori.update({nome: valore for nome, valore in PRESET_AGGRESSIVA.items() if nome not in os.environ})
     if str(valori.get("STRATEGIA", "")).lower() in STRATEGIE_SENZA_INTERRUTTORI:
         # manche1: la strategia della manche 1, tutta; finale: le sue politiche non usano gli interruttori
         valori.update({nome: False for nome in valori if nome.startswith(PREFISSO_INTERRUTTORE)})
@@ -173,6 +196,11 @@ def carica() -> Config:
 
 
 C = carica()
+
+
+def aggressiva(**altri) -> Config:
+    """Config di STRATEGIA=aggressiva con i valori di PRESET_AGGRESSIVA (per prove e replay, senza .env)."""
+    return Config(**{**PRESET_AGGRESSIVA, "STRATEGIA": "aggressiva", **altri})
 
 
 def ricarica() -> Config:

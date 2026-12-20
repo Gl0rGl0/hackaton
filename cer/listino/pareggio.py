@@ -56,6 +56,23 @@ SEGMENTI = (
 )
 
 
+@dataclass(frozen=True)
+class Obiettivi:
+    """Quanto il pareggio deve valere rispetto ai rivali (i default sono quelli della finale)."""
+    theta_tenere: float = THETA_TENERE
+    theta_prendere: float = THETA_PRENDERE
+    theta_libero: float = THETA_LIBERO
+    quota_obiettivo: float = QUOTA_OBIETTIVO
+    sempre_attivi: tuple[str, ...] = ()     # segmenti attivi anche sotto il loro marginale minimo
+    tetto_minimo: float = 0.0               # tetto di fascia mai sotto questa quota della tariffa (per tenere chi
+    #                                         vale poco adesso ma molto più avanti, come i produttori d'estate)
+    con_candidati: bool = True              # False: si guardano solo i nostri membri (tenere, non prendere)
+    segmenti: tuple = ()                    # segmenti da usare, in ordine di priorità (vuoto: SEGMENTI)
+
+
+OBIETTIVI_FINALE = Obiettivi()
+
+
 @dataclass
 class _Cliente:
     """Un nostro membro (da tenere) o un candidato contattabile (da prendere) di un segmento."""
@@ -86,7 +103,7 @@ def _valore_miglior_rivale(concorrenti, categoria: str, immissione, prelievo, me
 
 
 def _clienti_del_segmento(segmento: Segmento, analisi: Analisi, obs: dict, membri: list, concorrenti,
-                          nostro_id, mesi: float) -> list[_Cliente]:
+                          nostro_id, mesi: float, obiettivi: Obiettivi = OBIETTIVI_FINALE) -> list[_Cliente]:
     """I nostri membri del segmento (si confrontano con tutti i concorrenti) e i candidati contattabili (chi sta
     in un'altra CER si confronta con quella, chi è libero con tutti)."""
     categoria = segmento.categoria
@@ -96,7 +113,9 @@ def _clienti_del_segmento(segmento: Segmento, analisi: Analisi, obs: dict, membr
             peso = sum(membro["prelievo"]) + sum(membro["immissione"])
             if peso > PESO_MINIMO_KWH:
                 rivale = _valore_miglior_rivale(concorrenti, categoria, membro["immissione"], membro["prelievo"], mesi)
-                clienti.append(_Cliente(membro["immissione"], membro["prelievo"], THETA_TENERE, peso, rivale))
+                clienti.append(_Cliente(membro["immissione"], membro["prelievo"], obiettivi.theta_tenere, peso, rivale))
+    if not obiettivi.con_candidati:
+        return clienti
     solare = solare_per_stimare_candidati(obs, analisi)
     forme_consumo = profili_tipo(analisi, membri)
     gia_membri = {membro["id"] for membro in membri}
@@ -115,7 +134,8 @@ def _clienti_del_segmento(segmento: Segmento, analisi: Analisi, obs: dict, membr
             continue
         origine = cer_di_origine(candidato, nostro_id)
         rivale = _valore_miglior_rivale(concorrenti, categoria, immissione, prelievo, mesi, solo_cer=origine)
-        clienti.append(_Cliente(immissione, prelievo, THETA_PRENDERE if origine else THETA_LIBERO, peso, rivale))
+        clienti.append(_Cliente(immissione, prelievo, obiettivi.theta_prendere if origine else obiettivi.theta_libero,
+                                peso, rivale))
     return clienti
 
 
@@ -169,14 +189,15 @@ def _livello_piu_alto(accettabile: Callable[[float], bool], massimo: float) -> f
 
 def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, membri: list,
                        clienti: list[_Cliente], permanenza_nostra: float, mesi: float, listino_max: float,
-                       spesa_max: float, spesa_imprese_max: float | None = None) -> dict:
+                       spesa_max: float, spesa_imprese_max: float | None = None,
+                       quota_obiettivo: float = QUOTA_OBIETTIVO, tetto_minimo: float = 0.0) -> dict:
     """Alza sul posto il canale del segmento al livello scelto e ritorna l'esito per il diario: la quota alla
     pari "prima", e se si è mosso qualcosa il "livello" e la quota "dopo"; "tetto" se non c'era spazio per alzare."""
     categoria, canale = segmento.categoria, segmento.canale
     marginale = _marginale(analisi, canale)
-    tetti_fascia = [min(listino_max, analisi.tariffa * marginale[fascia]) for fascia in range(FASCE)]
+    tetti_fascia = [min(listino_max, analisi.tariffa * max(marginale[fascia], tetto_minimo)) for fascia in range(FASCE)]
     quota_prima = _quota_alla_pari(listino, categoria, clienti, permanenza_nostra, mesi)
-    if quota_prima >= QUOTA_OBIETTIVO:
+    if quota_prima >= quota_obiettivo:
         return {"prima": round(quota_prima, 2)}
     livello_massimo = max(tetti_fascia[fascia] for fascia in segmento.fasce)
     prezzo_piu_alto_ora = max(listino[categoria][canale][fascia] for fascia in segmento.fasce)
@@ -197,7 +218,7 @@ def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, memb
         if (spesa_imprese_max is not None and categoria == "impresa"
                 and costo_listino(prova, membri, "impresa") > spesa_imprese_max):
             return False
-        return _quota_alla_pari(prova, categoria, clienti, permanenza_nostra, mesi) >= QUOTA_OBIETTIVO
+        return _quota_alla_pari(prova, categoria, clienti, permanenza_nostra, mesi) >= quota_obiettivo
 
     # il livello più basso che raggiunge l'obiettivo, entro la spesa
     livello = _livello_piu_basso(raggiunge_obiettivo_entro_la_spesa, livello_massimo)
@@ -211,7 +232,7 @@ def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, memb
 
 
 def pareggia(listino: dict, analisi: Analisi, obs: dict, membri: list, perm: dict, spesa_max: float,
-             info: dict, spesa_imprese_max: float | None = None) -> None:
+             info: dict, spesa_imprese_max: float | None = None, obiettivi: Obiettivi = OBIETTIVI_FINALE) -> None:
     """Modifica il listino sul posto e scrive l'esito in info["pareggio"].
     perm: la nostra permanenza {categoria: €/mese}; spesa_max: costo del listino ammesso per il turno (sui
     membri attuali); spesa_imprese_max: tetto opzionale per la categoria impresa (regola del 55%)."""
@@ -223,15 +244,16 @@ def pareggia(listino: dict, analisi: Analisi, obs: dict, membri: list, perm: dic
             return
         mesi = analisi.giorni / GIORNI_MESE
         esito = {}
-        for segmento in SEGMENTI:
-            if not _attivo(segmento, analisi):
+        for segmento in (obiettivi.segmenti or SEGMENTI):
+            if not _attivo(segmento, analisi) and segmento.nome not in obiettivi.sempre_attivi:
                 continue
-            clienti = _clienti_del_segmento(segmento, analisi, obs, membri, concorrenti, nostro_id, mesi)
+            clienti = _clienti_del_segmento(segmento, analisi, obs, membri, concorrenti, nostro_id, mesi, obiettivi)
             if not clienti:
                 continue
             esito[segmento.nome] = _pareggia_segmento(listino, segmento, analisi, membri, clienti,
                                                       perm.get(segmento.categoria, 0.0), mesi, listino_max, spesa_max,
-                                                      spesa_imprese_max)
+                                                      spesa_imprese_max, obiettivi.quota_obiettivo,
+                                                      obiettivi.tetto_minimo)
         if esito:
             info["pareggio"] = esito
     except Exception:  # noqa: BLE001
