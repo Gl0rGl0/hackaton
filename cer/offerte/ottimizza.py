@@ -2,6 +2,8 @@
 
 Usa Pyomo + GLPK se ci sono (con un tempo massimo), altrimenti un greedy equivalente per questi
 dati (pesi piccoli rispetto al budget). Se il solver fallisce si torna sempre al greedy.
+
+Una *voce* è una terna (id del candidato, valore atteso, costo in €).
 """
 from __future__ import annotations
 
@@ -10,37 +12,46 @@ import shutil
 
 log = logging.getLogger("ottimizza")
 TEMPO_SOLVER_S = 5
+QUOTA_MINIMA_DI_ENERGIA_COLLOCATA = 0.25  # greedy: sotto un quarto dell'energia collocabile la voce si salta
+TOLLERANZA_CAPACITA = 1.5                 # solver: l'energia attesa può superare lo spazio libero del 50%
+COSTO_MINIMO_PER_RAPPORTO_EUR = 1e-6
+
+
+def _riempi(voci_in_ordine, budget, max_n, uso, capacita) -> tuple[list[str], float]:
+    """(id scelti, valore totale) prendendo le voci nell'ordine dato finché ci sono budget e posti. Ogni voce
+    prende solo la parte di valore che trova ancora capacità libera per fascia."""
+    scelti, spesa, valore_totale = [], 0.0, 0.0
+    libera = list(capacita) if capacita else None
+    for id_candidato, valore, costo in voci_in_ordine:
+        if len(scelti) >= max_n:
+            break
+        if valore <= 0 or spesa + costo > budget:
+            continue
+        if libera is not None and uso and id_candidato in uso:
+            richiesta = uso[id_candidato]
+            richiesta_totale = sum(richiesta)
+            collocata = sum(min(kwh, max(spazio, 0.0)) for kwh, spazio in zip(richiesta, libera))
+            if richiesta_totale > 0 and collocata / richiesta_totale < QUOTA_MINIMA_DI_ENERGIA_COLLOCATA:
+                continue  # le fasce dove porterebbe energia sono già piene
+            valore = valore * (collocata / richiesta_totale if richiesta_totale > 0 else 1.0)
+            libera = [spazio - min(kwh, max(spazio, 0.0)) for kwh, spazio in zip(richiesta, libera)]
+        scelti.append(id_candidato)
+        spesa += costo
+        valore_totale += valore
+    return scelti, valore_totale
 
 
 def _greedy(voci, budget, max_n, uso=None, capacita=None) -> list[str]:
-    """Greedy: ogni voce prende solo la parte di valore che trova ancora capacità libera per fascia."""
-    def riempi(ordine):
-        scelti, spesa, val = [], 0.0, 0.0
-        libera = list(capacita) if capacita else None
-        for cid, v, c in ordine:
-            if len(scelti) >= max_n:
-                break
-            if v <= 0 or spesa + c > budget:
-                continue
-            if libera is not None and uso and cid in uso:
-                richiesto = uso[cid]
-                tot = sum(richiesto)
-                preso = sum(min(r, max(l, 0.0)) for r, l in zip(richiesto, libera))
-                if tot > 0 and preso / tot < 0.25:
-                    continue  # le fasce dove porterebbe energia sono già piene
-                v = v * (preso / tot if tot > 0 else 1.0)
-                libera = [l - min(r, max(l, 0.0)) for r, l in zip(richiesto, libera)]
-            scelti.append(cid)
-            spesa += c
-            val += v
-        return scelti, val
-
-    a = riempi(sorted(voci, key=lambda x: -x[1] / max(x[2], 1e-6)))
-    b = riempi(sorted(voci, key=lambda x: -x[1]))
-    return (a if a[1] >= b[1] else b)[0]
+    """Due passate, una per valore al costo e una per valore: vince quella che raccoglie più valore."""
+    per_valore_al_costo = sorted(voci, key=lambda voce: -voce[1] / max(voce[2], COSTO_MINIMO_PER_RAPPORTO_EUR))
+    per_valore = sorted(voci, key=lambda voce: -voce[1])
+    scelta_al_costo = _riempi(per_valore_al_costo, budget, max_n, uso, capacita)
+    scelta_per_valore = _riempi(per_valore, budget, max_n, uso, capacita)
+    return (scelta_al_costo if scelta_al_costo[1] >= scelta_per_valore[1] else scelta_per_valore)[0]
 
 
 def _pyomo(voci, budget, max_n, uso=None, capacita=None) -> list[str] | None:
+    """Soluzione esatta con Pyomo + GLPK; None se mancano, se il solver non chiude o se qualcosa va storto."""
     try:
         import pyomo.environ as pyo
     except ImportError:
@@ -48,25 +59,27 @@ def _pyomo(voci, budget, max_n, uso=None, capacita=None) -> list[str] | None:
     if not shutil.which("glpsol"):
         return None
     try:
-        m = pyo.ConcreteModel()
-        idx = range(len(voci))
-        m.x = pyo.Var(idx, domain=pyo.Binary)
-        m.obj = pyo.Objective(expr=sum(voci[i][1] * m.x[i] for i in idx), sense=pyo.maximize)
-        m.budget = pyo.Constraint(expr=sum(voci[i][2] * m.x[i] for i in idx) <= budget)
-        m.numero = pyo.Constraint(expr=sum(m.x[i] for i in idx) <= max_n)
+        modello = pyo.ConcreteModel()
+        indici = range(len(voci))
+        modello.x = pyo.Var(indici, domain=pyo.Binary)  # x[i] = 1 se la voce i è scelta
+        modello.obj = pyo.Objective(expr=sum(voci[i][1] * modello.x[i] for i in indici), sense=pyo.maximize)
+        modello.budget = pyo.Constraint(expr=sum(voci[i][2] * modello.x[i] for i in indici) <= budget)
+        modello.numero = pyo.Constraint(expr=sum(modello.x[i] for i in indici) <= max_n)
         if uso and capacita:  # energia attesa per fascia entro lo spazio libero (con un 50% di tolleranza)
             fasce = range(len(capacita))
-            m.fascia = pyo.Constraint(fasce, rule=lambda mm, f: sum(
-                uso.get(voci[i][0], [0.0] * len(capacita))[f] * mm.x[i] for i in idx) <= 1.5 * capacita[f] + 1e-6)
+            nessun_uso = [0.0] * len(capacita)
+            modello.fascia = pyo.Constraint(fasce, rule=lambda mod, fascia: sum(
+                uso.get(voci[i][0], nessun_uso)[fascia] * mod.x[i] for i in indici)
+                <= TOLLERANZA_CAPACITA * capacita[fascia] + 1e-6)
         solver = pyo.SolverFactory("glpk")
         solver.options["tmlim"] = TEMPO_SOLVER_S
-        ris = solver.solve(m, load_solutions=False)
-        if str(ris.solver.termination_condition) not in ("optimal", "feasible"):
+        risultato = solver.solve(modello, load_solutions=False)
+        if str(risultato.solver.termination_condition) not in ("optimal", "feasible"):
             return None
-        m.solutions.load_from(ris)
-        return [voci[i][0] for i in idx if (pyo.value(m.x[i]) or 0) > 0.5]
-    except Exception as e:  # noqa: BLE001
-        log.warning("solver non disponibile (%r): uso il greedy", e)
+        modello.solutions.load_from(risultato)
+        return [voci[i][0] for i in indici if (pyo.value(modello.x[i]) or 0) > 0.5]
+    except Exception as errore:  # noqa: BLE001
+        log.warning("solver non disponibile (%r): uso il greedy", errore)
         return None
 
 
@@ -74,7 +87,7 @@ def zaino(voci: list[tuple[str, float, float]], budget: float, max_n: int,
           uso: dict[str, list[float]] | None = None, capacita: list[float] | None = None) -> tuple[list[str], str]:
     """voci = (id, valore, costo); uso[id] = energia condivisa attesa per fascia (già pesata per la
     probabilità di accettare); capacita = spazio libero per fascia. Ritorna gli id scelti e il metodo."""
-    voci = [v for v in voci if v[1] > 0 and 0 < v[2] <= budget]
+    voci = [voce for voce in voci if voce[1] > 0 and 0 < voce[2] <= budget]
     if not voci or max_n <= 0 or budget <= 0:
         return [], "vuoto"
     scelti = _pyomo(voci, budget, max_n, uso, capacita)

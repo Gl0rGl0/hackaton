@@ -14,147 +14,211 @@ Nessun testo libero viene letto qui.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from typing import Callable
 
 from cer.comuni import FASCE, come_dict, limite, numero
-from cer.mercato import (FRAZIONE_IMMESSA, PR_FOTOVOLTAICO, PROFILO_CONSUMO, candidati_puliti, costo_listino,
-                         listini_concorrenti, profili_tipo, solare_fasce, valore_listino)
-from cer.osservazione.analisi import PRODUTTORI
+from cer.mercato import (GIORNI_MESE, LISTINO_MAX_DEFAULT, candidati_puliti, cer_di_origine, costo_listino,
+                         energia_candidato, listini_concorrenti, profili_tipo, solare_per_stimare_candidati,
+                         valore_listino)
+from cer.osservazione.analisi import FASCE_DI_GIORNO, Analisi
 
 log = logging.getLogger("pareggio")
 
-THETA_TENERE = 1.05
-THETA_PRENDERE = 1.2
-QUOTA_OBIETTIVO = 0.8
-SCONTO_DICHIARAZIONI = 0.8
-PASSI = 18
+THETA_TENERE = 1.05      # un nostro membro è "alla pari" se da noi prende almeno il 5% più che dal miglior rivale
+THETA_PRENDERE = 1.2     # un candidato di un'altra CER lo è se da noi prenderebbe almeno il 20% in più
+THETA_LIBERO = 1.0       # a un candidato senza CER basta quanto offre il miglior rivale
+QUOTA_OBIETTIVO = 0.8    # quota del peso del segmento da portare alla pari
+PASSI = 18               # dimezzamenti nella ricerca del livello
+PESO_MINIMO_KWH = 0.5    # chi muove meno di questi kWh nel turno non entra nel conto
+TOLLERANZA_CONFRONTO_EUR = 1e-9
+TOLLERANZA_TETTO_EUR_KWH = 1e-6
 
-# (nome, categoria, canale, fasce alzate, tipi, soglia di attivazione sulla quota condivisa di 8-16)
+
+@dataclass(frozen=True)
+class Segmento:
+    """Un gruppo di membri e candidati che rende, e la parte del listino che si alza per tenerlo o prenderlo."""
+    nome: str
+    categoria: str
+    canale: str                  # "immissione" o "prelievo": l'unico canale che si alza
+    fasce: tuple[int, ...]       # le fasce che si alzano
+    tipi: tuple[str, ...]
+    marginale_minimo: float      # il segmento si attiva se la quota condivisa media di 8-16 arriva qui
+
+
 SEGMENTI = (
-    ("consumatori_imprese", "impresa", "prelievo", (2, 3, 4), ("pmi_consumatrice", "piccola_industria"), 0.3),
-    ("produttori_imprese", "impresa", "immissione", (2, 3), ("produttore_immissione_totale", "pmi_prosumer",
-                                                             "piccola_industria"), 0.6),
+    Segmento("consumatori_imprese", "impresa", "prelievo", (2, 3, 4), ("pmi_consumatrice", "piccola_industria"), 0.3),
+    Segmento("produttori_imprese", "impresa", "immissione", (2, 3),
+             ("produttore_immissione_totale", "pmi_prosumer", "piccola_industria"), 0.6),
     # famiglie consumatrici solo quando il prelievo di giorno è già condiviso da solo (primavera ed estate)
-    ("consumatori_famiglie", "non_impresa", "prelievo", (2, 3, 4), ("famiglia_consumatrice",), 0.45),
-    ("produttori_famiglie", "non_impresa", "immissione", (2, 3), ("famiglia_prosumer",), 0.6),
+    Segmento("consumatori_famiglie", "non_impresa", "prelievo", (2, 3, 4), ("famiglia_consumatrice",), 0.45),
+    Segmento("produttori_famiglie", "non_impresa", "immissione", (2, 3), ("famiglia_prosumer",), 0.6),
 )
 
 
-def _kwh_candidato(c: dict, a, solare: list[float], profili: dict) -> tuple[list[float], list[float]]:
-    tipo = c["tipo"]
-    produttore = tipo in PRODUTTORI and c["kwp"] > 0
-    imm = [0.0] * FASCE
-    if produttore:
-        kwp = c["kwp"] * SCONTO_DICHIARAZIONI
-        imm = [kwp * solare[f] * PR_FOTOVOLTAICO * FRAZIONE_IMMESSA.get(tipo, 0.6) for f in range(FASCE)]
-    consumo = c["consumo_kwh"] * SCONTO_DICHIARAZIONI * a.giorni / 365
-    forma = profili.get(tipo, PROFILO_CONSUMO)
-    pre = [consumo * forma[f] * (0.6 if produttore else 1.0) for f in range(FASCE)]
-    return imm, pre
+@dataclass
+class _Cliente:
+    """Un nostro membro (da tenere) o un candidato contattabile (da prendere) di un segmento."""
+    immissione: list[float]          # kWh per fascia nel turno
+    prelievo: list[float]
+    vantaggio_richiesto: float       # θ: quante volte il miglior rivale dobbiamo valere perché sia "alla pari"
+    peso: float                      # kWh mossi nel turno: quanto conta nel segmento
+    valore_miglior_rivale: float     # € che prenderebbe nel turno dal rivale che lo paga di più
 
 
-def _attivo(canale: str, a, soglia: float) -> bool:
+def _marginale(analisi: Analisi, canale: str) -> list[float]:
+    return analisi.marginale_immissione if canale == "immissione" else analisi.marginale_prelievo
+
+
+def _attivo(segmento: Segmento, analisi: Analisi) -> bool:
     """Il segmento rende solo dove l'energia in più sarebbe condivisa (fasce 8-16)."""
-    marg = a.marginale_immissione if canale == "immissione" else a.marginale_prelievo
-    return (marg[2] + marg[3]) / 2 >= soglia
+    marginale = _marginale(analisi, segmento.canale)
+    marginale_di_giorno = sum(marginale[fascia] for fascia in FASCE_DI_GIORNO) / len(FASCE_DI_GIORNO)
+    return marginale_di_giorno >= segmento.marginale_minimo
 
 
-def profili_segmento(a, obs, membri, tipi, cat, nostro_id) -> list[dict]:
-    """[{"immissione", "prelievo", "theta", "peso", "rivali"}]: i nostri membri (si tengono) e i candidati contattabili
-    (si prendono). rivali = None per confrontare con tutti i concorrenti, oppure l'id della CER d'origine."""
-    out = []
-    for m in membri:
-        if m["tipo"] in tipi and m["categoria"] == cat:
-            peso = sum(m["prelievo"]) + sum(m["immissione"])
-            if peso > 0.5:
-                out.append({"immissione": m["immissione"], "prelievo": m["prelievo"], "theta": THETA_TENERE, "peso": peso,
-                            "rivali": None})
-    solare = solare_fasce(obs)
-    if sum(solare) <= 0:
-        solare = [x * a.giorni for x in a.kwh_per_kwp_giorno]
-    profili = profili_tipo(a, membri)
-    gia = {m["id"] for m in membri}
-    for c in candidati_puliti(obs):
-        if c["id"] in gia or c["tipo"] not in tipi or c["categoria"] != cat:
+def _valore_miglior_rivale(concorrenti, categoria: str, immissione, prelievo, mesi: float, solo_cer=None) -> float:
+    """€ che il profilo prenderebbe nel turno (premi più permanenza) dal concorrente che lo paga di più; con
+    `solo_cer` si guarda soltanto quella CER (quella in cui il candidato sta adesso)."""
+    return max((valore_listino(listino_rivale, categoria, immissione, prelievo) + permanenza_rivale[categoria] * mesi
+                for id_rivale, listino_rivale, permanenza_rivale in concorrenti
+                if solo_cer is None or id_rivale == solo_cer), default=0.0)
+
+
+def _clienti_del_segmento(segmento: Segmento, analisi: Analisi, obs: dict, membri: list, concorrenti,
+                          nostro_id, mesi: float) -> list[_Cliente]:
+    """I nostri membri del segmento (si confrontano con tutti i concorrenti) e i candidati contattabili (chi sta
+    in un'altra CER si confronta con quella, chi è libero con tutti)."""
+    categoria = segmento.categoria
+    clienti = []
+    for membro in membri:
+        if membro["tipo"] in segmento.tipi and membro["categoria"] == categoria:
+            peso = sum(membro["prelievo"]) + sum(membro["immissione"])
+            if peso > PESO_MINIMO_KWH:
+                rivale = _valore_miglior_rivale(concorrenti, categoria, membro["immissione"], membro["prelievo"], mesi)
+                clienti.append(_Cliente(membro["immissione"], membro["prelievo"], THETA_TENERE, peso, rivale))
+    solare = solare_per_stimare_candidati(obs, analisi)
+    forme_consumo = profili_tipo(analisi, membri)
+    gia_membri = {membro["id"] for membro in membri}
+    for candidato in candidati_puliti(obs):
+        if candidato["id"] in gia_membri or candidato["tipo"] not in segmento.tipi:
             continue
-        imm, pre = _kwh_candidato(c, a, solare, profili)
-        peso = sum(imm) + sum(pre)
-        if peso <= 0.5:
+        if candidato["categoria"] != categoria:
             continue
-        origine = c["cer_attuale"] if c["cer_attuale"] and c["cer_attuale"] != nostro_id else None
-        out.append({"immissione": imm, "prelievo": pre, "theta": THETA_PRENDERE if origine else 1.0, "peso": peso,
-                    "rivali": origine})
-    return out
+        immissione, prelievo = energia_candidato(candidato, analisi, solare, forme_consumo)
+        peso = sum(immissione) + sum(prelievo)
+        if peso <= PESO_MINIMO_KWH:
+            continue
+        origine = cer_di_origine(candidato, nostro_id)
+        rivale = _valore_miglior_rivale(concorrenti, categoria, immissione, prelievo, mesi, solo_cer=origine)
+        clienti.append(_Cliente(immissione, prelievo, THETA_PRENDERE if origine else THETA_LIBERO, peso, rivale))
+    return clienti
 
 
-def _quota_ok(lst, cat, prof, conc, perm_noi, mesi) -> float:
-    tot = ok = 0.0
-    for p in prof:
-        v_noi = valore_listino(lst, cat, p["immissione"], p["prelievo"]) + perm_noi * mesi
-        rivali = [(l, pc) for i, l, pc in conc if p["rivali"] is None or i == p["rivali"]]
-        v_best = max((valore_listino(l, cat, p["immissione"], p["prelievo"]) + pc[cat] * mesi for l, pc in rivali), default=0.0)
-        tot += p["peso"]
-        if v_noi >= p["theta"] * v_best - 1e-9:
-            ok += p["peso"]
-    return ok / tot if tot > 0 else 1.0
+def _quota_alla_pari(listino: dict, categoria: str, clienti: list[_Cliente], permanenza_nostra: float,
+                     mesi: float) -> float:
+    """Quota (sul peso in kWh) dei clienti del segmento per cui valiamo almeno θ volte il miglior rivale."""
+    peso_totale = peso_alla_pari = 0.0
+    for cliente in clienti:
+        valore_nostro = (valore_listino(listino, categoria, cliente.immissione, cliente.prelievo)
+                         + permanenza_nostra * mesi)
+        peso_totale += cliente.peso
+        if valore_nostro >= cliente.vantaggio_richiesto * cliente.valore_miglior_rivale - TOLLERANZA_CONFRONTO_EUR:
+            peso_alla_pari += cliente.peso
+    return peso_alla_pari / peso_totale if peso_totale > 0 else 1.0
 
 
-def _con_livello(listino, cat, canale, fasce, livello, tetti) -> dict:
-    nuovo = {c: {k: list(v) for k, v in listino[c].items()} for c in listino}
-    for f in fasce:
-        nuovo[cat][canale][f] = round(max(nuovo[cat][canale][f], min(tetti[f], livello)), 4)
+def _con_livello(listino: dict, segmento: Segmento, livello: float, tetti_fascia: list[float]) -> dict:
+    """Copia del listino con le fasce del segmento portate almeno a `livello` (mai sopra il tetto di fascia)."""
+    nuovo = {categoria: {canale: list(prezzi) for canale, prezzi in listino[categoria].items()}
+             for categoria in listino}
+    prezzi_canale = nuovo[segmento.categoria][segmento.canale]
+    for fascia in segmento.fasce:
+        prezzi_canale[fascia] = round(max(prezzi_canale[fascia], min(tetti_fascia[fascia], livello)), 4)
     return nuovo
 
 
-def pareggia(listino: dict, a, obs: dict, membri: list, perm: dict, spesa_max: float, info: dict) -> None:
-    """Modifica il listino sul posto. spesa_max: costo del listino ammesso per il turno (sui membri attuali)."""
+def _livello_piu_basso(accettabile: Callable[[float], bool], massimo: float) -> float | None:
+    """Per dimezzamenti, il livello più basso fra 0 e `massimo` che `accettabile` approva; None se nessuno dei
+    livelli provati va bene."""
+    basso, alto, scelto = 0.0, massimo, None
+    for _ in range(PASSI):
+        medio = (basso + alto) / 2
+        if accettabile(medio):
+            scelto, alto = medio, medio
+        else:
+            basso = medio
+    return scelto
+
+
+def _livello_piu_alto(accettabile: Callable[[float], bool], massimo: float) -> float:
+    """Per dimezzamenti, il livello più alto fra 0 e `massimo` che `accettabile` approva; 0 se nessuno."""
+    basso, alto, scelto = 0.0, massimo, 0.0
+    for _ in range(PASSI):
+        medio = (basso + alto) / 2
+        if accettabile(medio):
+            scelto, basso = medio, medio
+        else:
+            alto = medio
+    return scelto
+
+
+def _pareggia_segmento(listino: dict, segmento: Segmento, analisi: Analisi, membri: list,
+                       clienti: list[_Cliente], permanenza_nostra: float, mesi: float, listino_max: float,
+                       spesa_max: float) -> dict:
+    """Alza sul posto il canale del segmento al livello scelto e ritorna l'esito per il diario: la quota alla
+    pari "prima", e se si è mosso qualcosa il "livello" e la quota "dopo"; "tetto" se non c'era spazio per alzare."""
+    categoria, canale = segmento.categoria, segmento.canale
+    marginale = _marginale(analisi, canale)
+    tetti_fascia = [min(listino_max, analisi.tariffa * marginale[fascia]) for fascia in range(FASCE)]
+    quota_prima = _quota_alla_pari(listino, categoria, clienti, permanenza_nostra, mesi)
+    if quota_prima >= QUOTA_OBIETTIVO:
+        return {"prima": round(quota_prima, 2)}
+    livello_massimo = max(tetti_fascia[fascia] for fascia in segmento.fasce)
+    prezzo_piu_alto_ora = max(listino[categoria][canale][fascia] for fascia in segmento.fasce)
+    if livello_massimo <= prezzo_piu_alto_ora + TOLLERANZA_TETTO_EUR_KWH:
+        return {"prima": round(quota_prima, 2), "tetto": True}
+
+    def entro_la_spesa(livello: float) -> bool:
+        return costo_listino(_con_livello(listino, segmento, livello, tetti_fascia), membri) <= spesa_max
+
+    def raggiunge_obiettivo_entro_la_spesa(livello: float) -> bool:
+        prova = _con_livello(listino, segmento, livello, tetti_fascia)
+        return (_quota_alla_pari(prova, categoria, clienti, permanenza_nostra, mesi) >= QUOTA_OBIETTIVO
+                and costo_listino(prova, membri) <= spesa_max)
+
+    # il livello più basso che raggiunge l'obiettivo, entro la spesa
+    livello = _livello_piu_basso(raggiunge_obiettivo_entro_la_spesa, livello_massimo)
+    if livello is None:  # obiettivo fuori portata: il più alto che la spesa regge
+        livello = _livello_piu_alto(entro_la_spesa, livello_massimo)
+    nuovo = _con_livello(listino, segmento, livello, tetti_fascia)
+    for categoria_listino in listino:
+        listino[categoria_listino] = nuovo[categoria_listino]
+    quota_dopo = _quota_alla_pari(listino, categoria, clienti, permanenza_nostra, mesi)
+    return {"prima": round(quota_prima, 2), "livello": round(livello, 4), "dopo": round(quota_dopo, 2)}
+
+
+def pareggia(listino: dict, analisi: Analisi, obs: dict, membri: list, perm: dict, spesa_max: float,
+             info: dict) -> None:
+    """Modifica il listino sul posto e scrive l'esito in info["pareggio"].
+    perm: la nostra permanenza {categoria: €/mese}; spesa_max: costo del listino ammesso per il turno (sui
+    membri attuali)."""
     try:
-        hi = numero(limite(obs, "listino_max_eur_kwh", 0.3))
+        listino_max = numero(limite(obs, "listino_max_eur_kwh", LISTINO_MAX_DEFAULT))
         nostro_id = come_dict(obs.get("cer")).get("id")
-        conc = listini_concorrenti(obs, nostro_id)
-        if not conc:
+        concorrenti = listini_concorrenti(obs, nostro_id)
+        if not concorrenti:
             return
-        mesi = a.giorni / 30.4
+        mesi = analisi.giorni / GIORNI_MESE
         esito = {}
-        for nome, cat, canale, fasce, tipi, soglia in SEGMENTI:
-            if not _attivo(canale, a, soglia):
+        for segmento in SEGMENTI:
+            if not _attivo(segmento, analisi):
                 continue
-            prof = profili_segmento(a, obs, membri, tipi, cat, nostro_id)
-            if not prof:
+            clienti = _clienti_del_segmento(segmento, analisi, obs, membri, concorrenti, nostro_id, mesi)
+            if not clienti:
                 continue
-            marg = a.marginale_immissione if canale == "immissione" else a.marginale_prelievo
-            tetti = [min(hi, a.tariffa * marg[f]) for f in range(FASCE)]
-            prima = _quota_ok(listino, cat, prof, conc, perm.get(cat, 0.0), mesi)
-            if prima >= QUOTA_OBIETTIVO:
-                esito[nome] = {"prima": round(prima, 2)}
-                continue
-            alto = max(tetti[f] for f in fasce)
-            if alto <= max(listino[cat][canale][f] for f in fasce) + 1e-6:
-                esito[nome] = {"prima": round(prima, 2), "tetto": True}
-                continue
-            # il livello più basso che raggiunge l'obiettivo, entro la spesa
-            lo, scelto = 0.0, None
-            hi_l = alto
-            for _ in range(PASSI):
-                mid = (lo + hi_l) / 2
-                prova = _con_livello(listino, cat, canale, fasce, mid, tetti)
-                if (_quota_ok(prova, cat, prof, conc, perm.get(cat, 0.0), mesi) >= QUOTA_OBIETTIVO
-                        and costo_listino(prova, membri) <= spesa_max):
-                    scelto, hi_l = mid, mid
-                else:
-                    lo = mid
-            if scelto is None:  # obiettivo fuori portata: il più alto che la spesa regge
-                lo2, hi2, scelto = 0.0, alto, 0.0
-                for _ in range(PASSI):
-                    mid = (lo2 + hi2) / 2
-                    if costo_listino(_con_livello(listino, cat, canale, fasce, mid, tetti), membri) <= spesa_max:
-                        scelto, lo2 = mid, mid
-                    else:
-                        hi2 = mid
-            nuovo = _con_livello(listino, cat, canale, fasce, scelto, tetti)
-            for c in listino:
-                listino[c] = nuovo[c]
-            esito[nome] = {"prima": round(prima, 2), "livello": round(scelto, 4),
-                           "dopo": round(_quota_ok(listino, cat, prof, conc, perm.get(cat, 0.0), mesi), 2)}
+            esito[segmento.nome] = _pareggia_segmento(listino, segmento, analisi, membri, clienti,
+                                                      perm.get(segmento.categoria, 0.0), mesi, listino_max, spesa_max)
         if esito:
             info["pareggio"] = esito
     except Exception:  # noqa: BLE001

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cer.campana import Campana, orario, scegli_greedy  # noqa: E402
+from cer.campana import Campana, Voce, orario, scegli_greedy  # noqa: E402
 
 SOLE = [0.0] * 8 + [10.0] * 8 + [0.0] * 8      # immissione di giorno
 CONSUMO = [2.0] * 24
@@ -31,7 +31,7 @@ class Valore(unittest.TestCase):
         c2 = c.copia()
         c2.aggiungi(zero, giorno)
         self.assertLessEqual(c2.delta(zero, giorno), primo)   # il secondo consumatore vale meno del primo
-        voci = {f"p{i}": {"di": zero, "dp": giorno, "p": 1.0, "costo": 10.0, "peso": 1.0} for i in range(5)}
+        voci = {f"p{i}": Voce(zero, giorno, p_accetta=1.0, costo=10.0, peso=1.0) for i in range(5)}
         scelti = scegli_greedy(c, voci, budget=1000, max_n=5)
         self.assertEqual(len(scelti), 2)   # dopo due consumatori l'immissione di giorno è finita
         self.assertEqual(len(scegli_greedy(c, voci, budget=15, max_n=5)), 1)
