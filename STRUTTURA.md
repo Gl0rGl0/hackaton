@@ -169,3 +169,28 @@ vengono ignorati (`STRATEGIA=manche1` = la manche 1 pura; vuoto = interruttori c
 
 Verifica: `tests/test_finale.py`, `tests/test_regressione.py` (configurazione "finale"), ciclo chiuso con
 `libro_cassa.ciclo_chiuso(cartella, config.Config(STRATEGIA="finale"))`.
+
+## Strategia aggressiva e what-if (`STRATEGIA=aggressiva`, branch `what-if`)
+
+Scritta dopo la challenge per capire come sarebbe andata con un agente più aggressivo. Usa tutta
+l'infrastruttura della finale (`cfg.finale` resta vero: contesto, fido, validazione, stratega) e sostituisce
+tetti, pareggio e offerte con quelli di `cer/strategia/aggressiva.py`. I valori che cambiano (pavimenti del fido,
+freno, bonus, quota dei premi) sono in `config.PRESET_AGGRESSIVA` e valgono per i campi che il `.env` non imposta;
+`config.aggressiva()` dà la stessa configurazione per i replay.
+
+| Pezzo | Cosa cambia rispetto alla finale |
+| --- | --- |
+| Offerte | Nessuno scarto della campana; valore in avanti con quota condivisa minima (la comunità cresce dai due lati); bonus 290 € alle industrie, 250 € alle altre aziende in un'altra CER, 100 € alle aziende libere, 20 € alle famiglie nei posti rimasti; veto a 1,2 come nella finale |
+| Listino | Segmenti senza sovrapposizioni (produttori e industrie con l'immissione, PMI consumatrici col prelievo), sempre attivi; membri a 1,15 volte il miglior rivale, candidati a 1,5; spesa del pareggio al più metà dell'incentivo atteso, rifatta entro la cassa prevista; rientro proporzionale |
+| Cassa | Pavimenti −4.500 € fino a maggio, −3.500 € fino ad agosto, −2.500 € a settembre, −1.000 € a ottobre; freno sotto −6.200 € |
+| Parametri | Piano "presa" sempre; permanenza 0,1 €/mese sopra il miglior rivale (privati 1-2 €, imprese 0,5-1,5 €) |
+
+`strumenti/what_if.py` rigioca ogni registrazione con una strategia e stima ingressi e uscite con un modello
+tarato su tutte le altre registrazioni (uscite per rapporto col miglior rivale, accettazione delle offerte,
+ingressi spontanei), poi energia condivisa, incentivo e cassa. La riga "giocata (modello)" applica lo stesso
+modello alle decisioni giocate: confrontata con "vera" dice quanto sbaglia il modello.
+
+```bash
+.venv/bin/python strumenti/what_if.py                                   # tutte le registrazioni
+.venv/bin/python strumenti/what_if.py registrazioni/m261220-daae3b --json /tmp/esito.json
+```

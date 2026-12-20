@@ -25,14 +25,14 @@ STRATEGIE_SENZA_INTERRUTTORI = ("manche1", "manche-1", "manche_1", "finale", "ag
 # Strategie che usano tutta l'infrastruttura della finale (contesto, validazione, stratega, fido).
 STRATEGIE_FINALE = ("finale", "aggressiva")
 # STRATEGIA=aggressiva (branch what-if, dopo la challenge): valori che cambiano rispetto alla finale, usati per i
-# campi che il .env non imposta. Fido usato fino a ottobre, freno solo vicino al limite, premi fino al 90%
+# campi che il .env non imposta. Fido usato fino a ottobre, freno solo vicino al limite, premi di base fino al 70%
 # dell'incentivo atteso, bonus alti alle aziende tutto l'anno (manche 1).
 PRESET_AGGRESSIVA = {
     "FIDO_PAVIMENTI": "05-31:-4500,08-31:-3500,09-30:-2500,10-31:-1000",
     "FIDO_PEGGIORE_EUR": 6500.0,
     "FRENO_CASSA_EUR": 6200.0,
     "FRENO_DOPO": "10-31",
-    "QUOTA_PREMI_MAX": 0.9,
+    "QUOTA_PREMI_MAX": 0.7,
     "BONUS_INDUSTRIA_EUR": 290.0,
     "BONUS_AZIENDA_EUR": 250.0,
     "BONUS_FAMIGLIA_EUR": 20.0,

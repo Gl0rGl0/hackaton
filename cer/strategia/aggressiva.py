@@ -5,18 +5,22 @@ validazione) e cambia quello che nella manche finale ci ha fermati a 85 membri c
 (registrazione m261220-daae3b):
 
 - il budget delle offerte non crolla con la cassa: pavimenti del fido più bassi e più lunghi (PRESET_AGGRESSIVA in
-  config.py: −5.000 € fino a giugno, poi a scalare fino a zero a novembre), freno solo vicino al limite del fido;
+  config.py: −4.500 € fino a maggio, −3.500 € fino ad agosto, poi a scalare fino a zero a novembre), freno solo
+  vicino al limite del fido;
 - offerte: niente scarto "senza valore" della campana (scartava 330-420 candidati a turno, quasi tutte le
   imprese). Il valore in avanti di un candidato si conta come se la comunità crescesse dai due lati (quota
   condivisa mai sotto QUOTA_MINIMA_*), e le aziende ricevono bonus alti tutto l'anno come in manche 1 (290 € alle
   industrie, 250 € alle altre aziende di un'altra CER, 100 € a quelle libere, che accettano il 90-100% delle
   volte già così). Le famiglie riempiono i posti rimasti con 20 € (pagati dalla quota d'ingresso);
-- listino: premio minimo sul prelievo di giorno dal primo turno (non dall'apertura del mercato, che nella finale
-  è arrivata al turno 4); prima si toglie l'eccesso ai segmenti già ben tenuti, poi si alzano quelli a rischio:
-  il 90% del peso di ogni segmento dei nostri membri deve valere 1,15 volte il miglior rivale (sotto 1 escono il
-  20-33% a turno di industrie, produttori e PMI prosumer, misurato su tutte le registrazioni), con tutti i
-  segmenti sempre attivi e senza la regola del 55% sulle imprese; il rientro nella cassa prevista abbassa tutto
-  nella stessa proporzione invece di tagliare per prima l'immissione delle ore sature (i produttori d'estate);
+- listino che tiene i membri invece di pagare tutti di più: premio minimo sul prelievo di giorno dal primo turno
+  (non dall'apertura del mercato, arrivata al turno 4 nella finale); pareggio con segmenti senza sovrapposizioni
+  (produttori e industrie con l'immissione, PMI consumatrici col prelievo) e tutti sempre attivi: il 70% del peso
+  di ogni segmento deve valere 1,15 volte il miglior rivale per i nostri membri (sotto 1 escono il 20-33% a turno
+  di industrie, produttori e PMI prosumer, misurato su tutte le registrazioni) e 1,5 volte per i candidati (gli
+  ingressi spontanei crescono col rapporto). Il pareggio spende al più metà dell'incentivo atteso e si rifà
+  entro la spesa che la cassa prevista regge; il rientro abbassa tutto nella stessa proporzione invece di
+  tagliare per prima l'immissione delle ore sature (i produttori d'estate, che poi uscivano). Quello che il
+  listino non spende va ai bonus: nel what-if è la combinazione che rende di più;
 - permanenza un poco sopra quella del miglior rivale (mai oltre PERMANENZA_*_MAX).
 
 Restano dalla finale: veto sotto 1,2 volte il listino d'origine (0 accettate su 44 sotto la soglia), quota di
@@ -47,8 +51,10 @@ log = logging.getLogger("aggressiva")
 PIANO = "presa"                    # budget pieno, pareggio e bonus sul margine larghi (finale.PIANI)
 
 # ---- listino ----
-QUOTA_PAREGGIO = 0.85              # il pareggio può spendere l'85% dell'incentivo atteso...
-QUOTA_CASSA_PAREGGIO = 0.25        # ...più un quarto della cassa sopra il pavimento
+# Il pareggio spende al più metà dell'incentivo atteso, niente cassa: quello che resta nella cassa prevista va ai
+# bonus. Nel what-if su nove partite 0,5 batte 0,65 e 0,85 (con 0,25 della cassa) in incentivo e in cassa minima.
+QUOTA_PAREGGIO = 0.5
+QUOTA_CASSA_PAREGGIO = 0.0
 # Segmenti in ordine di priorità, senza sovrapposizioni: le industrie si tengono con l'immissione (dai rivali
 # prendono soprattutto quella), le PMI consumatrici col prelievo di giorno. Nella finale le industrie stavano
 # anche fra i consumatori e il prelievo alzato per loro (fino a 0,12 €/kWh) finiva il budget prima dei produttori.
