@@ -14,88 +14,127 @@ Solo dati numerici: i testi liberi (avvisi, note, motivi) non fanno mai scattare
 from __future__ import annotations
 
 import json
-import os
-
-from cer.comuni import come_dict, come_lista, numero
 
 from cer.cassa.disponibile import disponibile
+from cer.comuni import CATEGORIE, come_dict, come_lista, numero
+
+from . import numero_da_env
+
+# Valori usati quando la variabile del .env manca (vedi il docstring del modulo)
+TURNI_FRA_CHIAMATE = 3              # LLM_OGNI, turni
+ULTIMI_TURNI_SEMPRE = 2             # LLM_ULTIMI, turni
+USCITI_CHE_FANNO_SCATTARE = 4       # LLM_USCITI, membri
+QUOTA_USCITI_CHE_FA_SCATTARE = 0.08  # LLM_USCITI_QUOTA, usciti sui membri che c'erano prima delle uscite
+CASSA_MINIMA_EUR = 1500             # LLM_CASSA_EUR, budget disponibile in euro
+VARIAZIONE_LISTINO_EUR_KWH = 0.02   # LLM_LISTINO_DELTA, €/kWh sul premio massimo di un concorrente
+
+CANALI = ("immissione", "prelievo")
+# di un evento previsto si guardano solo i numeri e queste chiavi (tipo e date): mai il testo libero
+CHIAVI_EVENTO = ("tipo", "type", "giorno", "inizio", "fine", "da", "a")
+FIRMA_EVENTI_MAX_CARATTERI = 2000
 
 _stato: dict = {}  # per manche: ultimo turno chiamato, ultimi parametri, listini e eventi visti
 
 
-def _env(nome: str, default: float) -> float:
-    try:
-        return float(os.environ.get(nome, default))
-    except ValueError:
-        return default
+def _premio_massimo(listino: dict) -> float:
+    """Il premio più alto (€/kWh) fra tutte le voci del listino; 0 se il listino è vuoto."""
+    premi = []
+    for categoria in CATEGORIE:
+        voci = come_dict(listino.get(categoria))
+        for canale in CANALI:
+            premi.extend(numero(premio) for premio in come_lista(voci.get(canale)))
+    return max(premi or [0.0])
 
 
-def _premi_concorrenti(obs: dict) -> dict:
-    cer_id = come_dict(obs.get("cer")).get("id")
-    out = {}
-    for x in come_lista(come_dict(obs.get("market")).get("cers")):
-        x = come_dict(x)
-        if x.get("id") is None or x.get("id") == cer_id:
+def _premi_concorrenti(obs: dict) -> dict[str, float]:
+    """Per ogni altra CER del mercato (per id) il premio massimo del suo listino, in €/kWh."""
+    nostro_id = come_dict(obs.get("cer")).get("id")
+    premi_massimi = {}
+    for concorrente in come_lista(come_dict(obs.get("market")).get("cers")):
+        concorrente = come_dict(concorrente)
+        if concorrente.get("id") is None or concorrente.get("id") == nostro_id:
             continue
-        lst = come_dict(x.get("listino"))
-        valori = [numero(v) for c in ("non_impresa", "impresa") for k in ("immissione", "prelievo")
-                  for v in come_lista(come_dict(lst.get(c)).get(k))]
-        out[str(x.get("id"))] = max(valori or [0.0])
-    return out
+        premi_massimi[str(concorrente.get("id"))] = _premio_massimo(come_dict(concorrente.get("listino")))
+    return premi_massimi
 
 
-def _eventi(obs: dict) -> str:
+def _firma_eventi(obs: dict) -> str:
     """Firma degli eventi previsti: tipo e date, niente testo."""
     firme = []
-    for e in come_lista(come_dict(obs.get("forecast")).get("eventi")):
-        if isinstance(e, dict):
-            firme.append({k: v for k, v in e.items() if isinstance(v, (int, float)) or k in ("tipo", "type", "giorno", "inizio", "fine", "da", "a")})
+    for evento in come_lista(come_dict(obs.get("forecast")).get("eventi")):
+        if isinstance(evento, dict):
+            firme.append({chiave: valore for chiave, valore in evento.items()
+                          if isinstance(valore, (int, float)) or chiave in CHIAVI_EVENTO})
         else:
-            firme.append(type(e).__name__)
+            firme.append(type(evento).__name__)
     try:
-        return json.dumps(firme, sort_keys=True, default=str)[:2000]
+        return json.dumps(firme, sort_keys=True, default=str)[:FIRMA_EVENTI_MAX_CARATTERI]
     except (TypeError, ValueError):
         return ""
 
 
-def motivo_chiamata(obs: dict) -> str | None:
-    """Il motivo per chiamare Gemini in questo turno, oppure None (si riusano i parametri precedenti)."""
-    mid = str(obs.get("match_id"))
-    st = _stato.setdefault(mid, {})
-    tick = int(numero(obs.get("tick")))
-    n = int(numero(obs.get("n_ticks")))
-    cer = come_dict(obs.get("cer"))
-    premi, eventi = _premi_concorrenti(obs), _eventi(obs)
-    premi_prima, eventi_prima = st.get("premi"), st.get("eventi")
-    st["premi"], st["eventi"] = premi, eventi
+def _troppi_usciti(usciti: int, membri: int) -> bool:
+    """True se nell'ultimo turno sono usciti troppi membri: in numero (LLM_USCITI) oppure in quota di quelli che
+    c'erano prima delle uscite (LLM_USCITI_QUOTA)."""
+    if usciti >= numero_da_env("LLM_USCITI", USCITI_CHE_FANNO_SCATTARE):
+        return True
+    if not membri:
+        return False
+    quota_usciti = usciti / (membri + usciti)
+    return quota_usciti >= numero_da_env("LLM_USCITI_QUOTA", QUOTA_USCITI_CHE_FA_SCATTARE)
 
-    ultimo = st.get("ultimo_tick")
-    if ultimo is None or "parametri" not in st:
+
+def _variazione_massima(premi: dict[str, float], premi_prima: dict[str, float]) -> float:
+    """La variazione più grande (€/kWh, in valore assoluto) del premio massimo di un concorrente rispetto al
+    turno prima. Un concorrente nuovo non conta."""
+    variazioni = (abs(premio - premi_prima.get(concorrente, premio)) for concorrente, premio in premi.items())
+    return max(variazioni, default=0.0)
+
+
+def motivo_chiamata(obs: dict) -> str | None:
+    """Il motivo per chiamare Gemini in questo turno, oppure None (si riusano i parametri precedenti).
+
+    I controlli sono in quest'ordine e vale il primo che scatta: primo turno, ultimi turni, cadenza, uscite,
+    cassa, listino di un concorrente, nuovi eventi previsti. I premi dei concorrenti e gli eventi di questo
+    turno si ricordano sempre, anche quando si esce prima: al turno dopo servono per il confronto."""
+    stato = _stato.setdefault(str(obs.get("match_id")), {})
+    tick = int(numero(obs.get("tick")))
+    turni_totali = int(numero(obs.get("n_ticks")))
+    cer = come_dict(obs.get("cer"))
+    premi, eventi = _premi_concorrenti(obs), _firma_eventi(obs)
+    premi_prima, eventi_prima = stato.get("premi"), stato.get("eventi")
+    stato["premi"], stato["eventi"] = premi, eventi
+
+    ultimo_tick_chiamato = stato.get("ultimo_tick")
+    if ultimo_tick_chiamato is None or "parametri" not in stato:
         return "primo turno"
-    if n and tick >= n - int(_env("LLM_ULTIMI", 2)):
+    if turni_totali and tick >= turni_totali - int(numero_da_env("LLM_ULTIMI", ULTIMI_TURNI_SEMPRE)):
         return "ultimi turni"
-    if tick - ultimo >= int(_env("LLM_OGNI", 3)):
+    if tick - ultimo_tick_chiamato >= int(numero_da_env("LLM_OGNI", TURNI_FRA_CHIAMATE)):
         return "cadenza"
     usciti = len(come_lista(come_dict(cer.get("last_tick")).get("usciti")))
     membri = len(come_lista(cer.get("members")))
-    if usciti >= _env("LLM_USCITI", 4) or (membri and usciti / (membri + usciti) >= _env("LLM_USCITI_QUOTA", 0.08)):
+    if _troppi_usciti(usciti, membri):
         return f"usciti {usciti}"
-    if disponibile(obs) < _env("LLM_CASSA_EUR", 1500):
+    if disponibile(obs) < numero_da_env("LLM_CASSA_EUR", CASSA_MINIMA_EUR):
         return "cassa vicina al fido"
     if premi_prima:
-        delta = max((abs(v - premi_prima.get(k, v)) for k, v in premi.items()), default=0.0)
-        if delta >= _env("LLM_LISTINO_DELTA", 0.02):
-            return f"concorrente ha cambiato listino ({delta:+.3f})"
+        variazione = _variazione_massima(premi, premi_prima)
+        if variazione >= numero_da_env("LLM_LISTINO_DELTA", VARIAZIONE_LISTINO_EUR_KWH):
+            return f"concorrente ha cambiato listino ({variazione:+.3f})"
     if eventi_prima is not None and eventi and eventi != eventi_prima and eventi != "[]":
         return "nuovi eventi previsti"
     return None
 
 
 def ricorda(obs: dict, parametri: dict) -> None:
-    st = _stato.setdefault(str(obs.get("match_id")), {})
-    st["ultimo_tick"] = int(numero(obs.get("tick")))
-    st["parametri"] = {k: v for k, v in parametri.items() if not str(k).startswith("_")}
+    """Segna che in questo turno Gemini ha risposto e tiene i suoi parametri per i turni di riuso.
+    Le chiavi di servizio (quelle che iniziano con `_`, come `_fonte`) non si tengono."""
+    stato = _stato.setdefault(str(obs.get("match_id")), {})
+    stato["ultimo_tick"] = int(numero(obs.get("tick")))
+    stato["parametri"] = {chiave: valore for chiave, valore in parametri.items() if not str(chiave).startswith("_")}
 
 
 def ultimi_parametri(obs: dict) -> dict | None:
+    """I parametri dell'ultima risposta di Gemini in questa manche, None se non ha ancora risposto."""
     return _stato.get(str(obs.get("match_id")), {}).get("parametri")
